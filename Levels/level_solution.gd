@@ -1,0 +1,164 @@
+extends RefCounted
+
+const CATALOG = preload("res://Buildings/building_catalog.gd")
+const ROOT := "user://solutions"
+const FORMAT := "vertex-solution"
+const VERSION := 1
+const EXTENSION := ".solution"
+
+var level: Dictionary
+var fingerprint: String
+var directory: String
+
+func _init(level_path: String, data: Dictionary) -> void:
+  level = data
+  directory = ROOT.path_join(level_path.sha256_text())
+  var definition := level.duplicate()
+  definition.erase("title")
+  definition.erase("legacy_rates")
+  fingerprint = JSON.stringify(definition, "", true, true).sha256_text()
+
+# Starting pieces reference the original declarations so their level settings and locks survive a round trip.
+func capture(snapshot: Dictionary, solution_name: String) -> Dictionary:
+  var pieces: Array[Dictionary] = []
+  for item in snapshot.entries:
+    var entry: Dictionary = item.entry
+    var piece := {"x": entry.x, "y": entry.y, "setting": _setting(entry)}
+    if item.inventory_piece:
+      piece.kind = entry.kind
+    else:
+      piece.source = item.level_index
+    pieces.append(piece)
+  return {"format": FORMAT, "version": VERSION, "level": fingerprint, "name": solution_name.strip_edges(), "buildings": pieces}
+
+func save(data: Dictionary) -> Error:
+  var error := DirAccess.make_dir_recursive_absolute(directory)
+  if error != OK: return error
+  var filename := "%016d-%s%s" % [int(Time.get_unix_time_from_system() * 1000000), Crypto.new().generate_random_bytes(8).hex_encode(), EXTENSION]
+  var path := directory.path_join(filename)
+  var temporary := path + ".tmp"
+  error = write(temporary, data)
+  if error == OK: error = DirAccess.rename_absolute(temporary, path)
+  if error != OK and FileAccess.file_exists(temporary): DirAccess.remove_absolute(temporary)
+  return error
+
+func saved_solutions() -> Array[Dictionary]:
+  var saves: Array[Dictionary] = []
+  if not DirAccess.dir_exists_absolute(directory): return saves
+  var filenames := DirAccess.get_files_at(directory)
+  filenames.reverse()
+  for filename in filenames:
+    if not filename.ends_with(EXTENSION): continue
+    var data := read(directory.path_join(filename))
+    if not data.has("error"): saves.append(data)
+  return saves
+
+static func write(path: String, data: Dictionary) -> Error:
+  var file := FileAccess.open(path, FileAccess.WRITE)
+  if file == null: return FileAccess.get_open_error()
+  file.store_string(JSON.stringify(data, "  ") + "\n")
+  file.flush()
+  var error := file.get_error()
+  file.close()
+  return error
+
+static func read(path: String) -> Dictionary:
+  var file := FileAccess.open(path, FileAccess.READ)
+  if file == null: return {"error": "Could not open solution (%s)." % error_string(FileAccess.get_open_error())}
+  var data: Variant = JSON.parse_string(file.get_as_text())
+  if not data is Dictionary or not data.get("format") is String or data.format != FORMAT:
+    return {"error": "This file is not a Vertex solution."}
+  if not _index_in_range(data.get("version"), VERSION + 1) or int(data.version) != VERSION:
+    return {"error": "This solution format version is unsupported."}
+  if not data.get("name") is String or not data.get("buildings") is Array:
+    return {"error": "The solution file is incomplete."}
+  return data
+
+func restore(data: Dictionary) -> Dictionary:
+  if not data.get("level") is String or data.level != fingerprint:
+    return {"error": "This solution belongs to a different level or level version."}
+  var inventory: Dictionary = level.inventory.duplicate()
+  inventory.erase("rail")
+  var entries: Array[Dictionary] = []
+  var occupied := {}
+  var sources := {}
+  var cost := 0
+  for piece in data.buildings:
+    if not piece is Dictionary or not _index_in_range(piece.get("x"), level.width) or not _index_in_range(piece.get("y"), level.height):
+      return {"error": "A solution piece is outside the board or has invalid coordinates."}
+    var cell := Vector2i(int(piece.x), int(piece.y))
+    var setting: Variant = piece.get("setting")
+    if not setting is String:
+      return {"error": "The solution contains an invalid piece setting."}
+    var source := -1
+    var entry: Dictionary
+    if piece.has("source"):
+      if not _index_in_range(piece.source, level.buildings.size()) or sources.has(int(piece.source)):
+        return {"error": "The solution contains an invalid starting piece."}
+      source = int(piece.source)
+      sources[source] = true
+      entry = level.buildings[source].duplicate(true)
+    else:
+      var kind: Variant = piece.get("kind")
+      if not kind is String or not CATALOG.COSTS.has(kind) or int(inventory.get(kind, 0)) <= 0:
+        return {"error": "The solution uses a piece that is unavailable in this level."}
+      entry = {"kind": kind, "facing": CATALOG.default_facing(kind)}
+      inventory[kind] -= 1
+      cost += CATALOG.COSTS[kind]
+    var fixed: String = entry.get("fixed", "")
+    var moved := source < 0 or cell != Vector2i(int(entry.x), int(entry.y))
+    var changed: bool = setting != _setting(entry)
+    if (moved and "p" in fixed) or (changed and CATALOG.rotation_lock_flag(entry.kind) in fixed):
+      return {"error": "The solution changes a locked piece."}
+    if not _apply_setting(entry, setting):
+      return {"error": "The solution contains an invalid piece setting."}
+    if moved and _is_build_blocked(cell):
+      return {"error": "The solution puts a piece inside a no-build area."}
+    if entry.kind == "edge_wall" and (moved or changed):
+      var offset: Vector2 = SimulationGrid.VECTORS[CATALOG.DIRECTIONS.find(entry.facing)]
+      if _is_build_blocked(cell + Vector2i(offset.x, -offset.y)):
+        return {"error": "The solution puts an edge wall against a no-build area."}
+    var key := CATALOG.occupancy_key(entry.kind, cell, entry.facing)
+    if occupied.has(key): return {"error": "The solution contains overlapping pieces."}
+    occupied[key] = true
+    entry.x = cell.x
+    entry.y = cell.y
+    entries.append({"entry": entry, "inventory_piece": source < 0, "level_index": source})
+  for index in range(level.buildings.size()):
+    if "p" in level.buildings[index].get("fixed", "") and not sources.has(index):
+      return {"error": "The solution is missing a fixed starting piece."}
+  return {"entries": entries, "inventory": inventory, "cost": cost}
+
+static func _index_in_range(value: Variant, limit: int) -> bool:
+  return (value is int or value is float) and value >= 0 and value < limit and value == floor(value)
+
+static func _setting(entry: Dictionary) -> String:
+  match entry.kind:
+    "magnet": return "-" if entry.get("polarity", "+") in CATALOG.NEGATIVE_POLARITIES else "+"
+    "filter": return entry.get("colour", "red")
+    "edge_wall", "stray_particle", "emitter", "reflector", "gate", "pusher": return entry.facing
+  return ""
+
+func _apply_setting(entry: Dictionary, setting: String) -> bool:
+  match entry.kind:
+    "magnet":
+      if setting not in ["+", "-"]: return false
+      entry.polarity = setting
+    "filter":
+      if setting not in CATALOG.FILTER_COLOURS: return false
+      entry.colour = setting
+    "edge_wall", "stray_particle", "emitter", "reflector", "gate", "pusher":
+      var allowed: Array = CATALOG.DIRECTIONS
+      if entry.kind == "edge_wall" or int(entry.get("rotation", level.rotation_steps)) == 4:
+        allowed = CATALOG.CARDINALS
+      if setting not in allowed and setting != entry.facing and not (entry.kind == "stray_particle" and setting == CATALOG.STRAY.AT_REST):
+        return false
+      entry.facing = setting
+    _:
+      return setting.is_empty()
+  return true
+
+func _is_build_blocked(cell: Vector2i) -> bool:
+  for area in level.no_build_areas:
+    if area.has_point(cell): return true
+  return false

@@ -13,6 +13,7 @@ const MEDALS = preload("res://MainScene/medal_display.gd")
 const STAR_MARKER = preload("res://filled_star.png")
 const CATALOG = preload("res://Buildings/building_catalog.gd")
 const BUILDING = preload("res://Buildings/building.gd")
+const SOLUTION_DIALOG = preload("res://MainScene/solution_dialog.gd")
 const CELL := BUILDING.GRID_SIZE
 const STAR_RADIUS := CELL * 0.16
 const SIDEBAR_WIDTH := 288.0
@@ -96,6 +97,7 @@ var remove_button: Button
 var restart_button: Button
 var palette: PanelContainer
 var results: AcceptDialog
+var solutions: SOLUTION_DIALOG
 var stop_button: Button
 
 func _ready() -> void:
@@ -288,6 +290,13 @@ func _create_hud() -> void:
   hud_menu = UI.button(actions, "Menu", _toggle_hud_menu)
   hud_menu.toggle_mode = true
   hud_menu.hide()
+  if not editor_playtest and not Global.selected_level.is_empty():
+    solutions = SOLUTION_DIALOG.new()
+    UI.setup_dialog(solutions, layer, "Solutions")
+    solutions.configure(Global.selected_level, level, _snapshot_build)
+    solutions.about_to_popup.connect(cancel_board_gesture)
+    solutions.load_requested.connect(_load_solution)
+    UI.button(actions, "Solutions", solutions.open)
   rotate_left_button = UI.button(actions, "↶  Q", _rotate_selected.bind(-1))
   rotate_left_button.tooltip_text = "Rotate counterclockwise"
   rotate_button = UI.button(actions, "↷  E", _rotate_selected)
@@ -443,20 +452,17 @@ func _add_medals(rows: VBoxContainer) -> void:
     _refresh_clear_progress()
   var overview := HBoxContainer.new()
   rows.add_child(overview)
+  _add_medal_icon(overview, "throughput")
+  var spacer := Control.new()
+  spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  overview.add_child(spacer)
+  _add_medal_icon(overview, "cost")
+  _add_cost_requirement(overview, level.medals.cost)
   if level.has("throughput_rule"):
-    var outputs := VBoxContainer.new()
-    outputs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    overview.add_child(outputs)
-    _add_medal_icon(outputs, "throughput")
     for key in level.throughput_rule.periods:
-      _add_output_meter(outputs, key, _output_title(level.throughput_rule.targets.get(key, key)), level.throughput_rule.periods[key], "throughput_condition")
+      _add_output_meter(rows, key, level.throughput_rule.targets.get(key, key), level.throughput_rule.periods[key])
   else:
-    _add_output_meter(overview, "any", "", level.medals.throughput, "throughput")
-  var budget := HBoxContainer.new()
-  budget.size_flags_vertical = Control.SIZE_SHRINK_END
-  overview.add_child(budget)
-  _add_medal_icon(budget, "cost")
-  _add_cost_requirement(budget, level.medals.cost)
+    _add_output_meter(rows, "any", "any", level.medals.throughput)
   var star_row := HBoxContainer.new()
   rows.add_child(star_row)
   _add_medal_icon(star_row, "star")
@@ -467,9 +473,7 @@ func _add_medals(rows: VBoxContainer) -> void:
     if index > 0: conditions.add_child(UI.label("or"))
     var rule: Dictionary = level.medals.star[index]
     for key in rule.periods:
-      var target: String = rule.targets.get(key, key)
-      var title := _output_title(target)
-      _add_output_meter(conditions, key, title, rule.periods[key], "star")
+      _add_output_meter(conditions, key, rule.targets.get(key, key), rule.periods[key])
     if rule.has("cost"):
       _add_cost_requirement(conditions, rule.cost)
     if not rule.no_buildings.is_empty():
@@ -482,12 +486,6 @@ func _add_medals(rows: VBoxContainer) -> void:
       var progress := UI.label("")
       conditions.add_child(progress)
       star_labels.append(progress)
-
-func _output_title(target: String) -> String:
-  var particle := target.get_slice("@", 0)
-  var title := "Total output" if particle == "any" else (PARTICLES.label(particle) if PARTICLES.is_selector(particle) else particle)
-  if "@" in target: return "%s · Detector %s" % [title, target.get_slice("@", 1).to_upper()]
-  return "" if target == "any" else title
 
 func _refresh_clear_progress() -> void:
   if not is_instance_valid(clear_progress): return
@@ -517,24 +515,37 @@ func _add_cost_requirement(parent: Container, limit: float) -> void:
   parent.add_child(label)
   cost_rows.append({"label": label, "limit": limit})
 
-func _add_output_meter(parent: Container, key: String, title: String, target: float, medal: String) -> void:
+func _add_output_meter(parent: Container, key: String, target: String, period: float) -> void:
   var column := VBoxContainer.new()
   column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   column.add_theme_constant_override("separation", 2)
   parent.add_child(column)
-  var requirement := "≤ %s ticks" % OUTPUT_METER.format_period(target)
-  var caption := UI.label(requirement if title.is_empty() else "%s · %s" % [title, requirement])
-  caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-  if medal == "throughput": caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-  column.add_child(caption)
   var row := HBoxContainer.new()
   column.add_child(row)
+  var particle := target.get_slice("@", 0)
+  var detector := target.get_slice("@", 1).to_upper()
+  var output := "Total output" if particle == "any" else (PARTICLES.label(particle) if PARTICLES.is_selector(particle) else particle)
+  var detail := output
+  var title := output
+  if not detector.is_empty():
+    detail = "%s · Detector %s" % [output, detector]
+    title = "Detector " + detector if particle == "any" else "%s · %s" % [detector, output]
+  var name_label := UI.label(title)
+  name_label.mouse_filter = Control.MOUSE_FILTER_PASS
+  name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+  name_label.add_theme_font_size_override("font_size", 13)
+  row.add_child(name_label)
+  var caption := UI.label("")
+  caption.mouse_filter = Control.MOUSE_FILTER_PASS
+  caption.add_theme_font_size_override("font_size", 13)
+  row.add_child(caption)
   var meter := OUTPUT_METER.new()
-  meter.target_period = target
-  meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-  row.add_child(meter)
-  if medal == "throughput": _add_medal_icon(row, medal)
-  output_rows.append({"key": key, "meter": meter, "caption": caption, "title": title, "requirement": requirement})
+  meter.mouse_filter = Control.MOUSE_FILTER_PASS
+  meter.output_name = detail
+  meter.target_period = period
+  column.add_child(meter)
+  output_rows.append({"key": key, "meter": meter, "name_label": name_label, "caption": caption, "requirement": "≤%s ticks" % OUTPUT_METER.format_period(period)})
 
 func _load_initial_board() -> void:
   running = false
@@ -551,8 +562,8 @@ func _load_initial_board() -> void:
   selected_building = null
   selected_kind = ""
   area_origin = Vector2i(-1, -1)
-  for entry in level.buildings:
-    _place_building(entry, false)
+  for index in range(level.buildings.size()):
+    _place_building(level.buildings[index], false, index)
   level_bounds_enabled = true
   level_bounds = Rect2(-CELL * 0.5, -CELL * 0.5, level.width * CELL, level.height * CELL)
   _clear_stats()
@@ -566,7 +577,7 @@ func _clear_buildings() -> void:
       building.queue_free()
   buildings.clear()
 
-func _place_building(entry: Dictionary, from_inventory: bool) -> void:
+func _place_building(entry: Dictionary, from_inventory: bool, level_index := -1) -> void:
   if not CATALOG.SCENES.has(entry.kind): return
   var scene: PackedScene = CATALOG.SCENES[entry.kind]
   var building := scene.instantiate()
@@ -579,6 +590,7 @@ func _place_building(entry: Dictionary, from_inventory: bool) -> void:
   building.set_meta("fixed_position", "p" in fixed)
   building.set_meta("fixed_rotation", CATALOG.rotation_lock_flag(entry.kind) in fixed)
   building.set_meta("from_inventory", from_inventory)
+  building.set_meta("level_index", level_index)
   if entry.kind in CATALOG.FACING_KINDS or entry.kind == "edge_wall":
     var direction := CATALOG.DIRECTIONS.find(entry.get("facing", CATALOG.default_facing(entry.kind)))
     building.orientation = (direction + 2) % 8 if entry.kind in ["reflector", "pusher"] else direction
@@ -1020,9 +1032,12 @@ func _refresh_output() -> void:
     row.meter.set_period(period, forecast != null, forecast_grid_ticks)
     var value: String = row.requirement
     if forecast_grid_ticks > 0.0:
-      var actual := OUTPUT_METER.format_period(period) + " ticks" if is_finite(period) else "No output"
-      value = "%s · target %s" % [actual, row.requirement]
-    row.caption.text = value if row.title.is_empty() else "%s · %s" % [row.title, value]
+      var actual := OUTPUT_METER.format_period(period) if is_finite(period) else "—"
+      value = "%s / %s" % [actual, row.requirement]
+    row.caption.text = value
+    var tooltip: String = row.meter.describe_output()
+    row.name_label.tooltip_text = tooltip
+    row.caption.tooltip_text = tooltip
 
 func _output_period(key: String) -> float:
   var count := _goal_count(forecast_counts, key)
@@ -1286,7 +1301,7 @@ func _snapshot_build() -> Dictionary:
       "edge_wall", "gate": entry.facing = CATALOG.DIRECTIONS[building.orientation]
       "filter": entry.colour = CATALOG.FILTER_COLOURS[building.filter_colour]
       "stray_particle": entry.facing = building.facing
-    entries.append({"entry": entry, "inventory_piece": building.get_meta("from_inventory")})
+    entries.append({"entry": entry, "inventory_piece": building.get_meta("from_inventory"), "level_index": building.get_meta("level_index")})
   return {"entries": entries, "inventory": inventory.duplicate(true), "cost": cost}
 
 func _record_undo() -> void:
@@ -1302,9 +1317,14 @@ func _restore_build(snapshot: Dictionary) -> void:
   selected_kind = ""
   selected_building = null
   for item in snapshot.entries:
-    _place_building(item.entry, item.inventory_piece)
+    _place_building(item.entry, item.inventory_piece, item.level_index)
   _refresh_ui()
   queue_redraw()
+
+func _load_solution(snapshot: Dictionary) -> void:
+  if simulating: stop_to_build()
+  _record_undo()
+  _restore_build(snapshot)
 
 func undo_build() -> void:
   if simulating or undo_history.is_empty(): return
