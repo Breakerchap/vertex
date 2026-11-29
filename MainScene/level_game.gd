@@ -459,8 +459,7 @@ func _add_medals(rows: VBoxContainer) -> void:
   _add_medal_icon(overview, "cost")
   _add_cost_requirement(overview, level.medals.cost)
   if level.has("throughput_rule"):
-    for key in level.throughput_rule.periods:
-      _add_output_meter(rows, key, level.throughput_rule.targets.get(key, key), level.throughput_rule.periods[key])
+    _add_output_meters(rows, level.throughput_rule)
   else:
     _add_output_meter(rows, "any", "any", level.medals.throughput)
   var star_row := HBoxContainer.new()
@@ -472,8 +471,7 @@ func _add_medals(rows: VBoxContainer) -> void:
   for index in range(level.medals.star.size()):
     if index > 0: conditions.add_child(UI.label("or"))
     var rule: Dictionary = level.medals.star[index]
-    for key in rule.periods:
-      _add_output_meter(conditions, key, rule.targets.get(key, key), rule.periods[key])
+    _add_output_meters(conditions, rule)
     if rule.has("cost"):
       _add_cost_requirement(conditions, rule.cost)
     if not rule.no_buildings.is_empty():
@@ -490,15 +488,24 @@ func _add_medals(rows: VBoxContainer) -> void:
 func _refresh_clear_progress() -> void:
   if not is_instance_valid(clear_progress): return
   var parts := PackedStringArray()
+  var targets: Dictionary = level.get("clear_targets", {})
   for id in level.get("clear_ids", []):
-    parts.append(("%s ✓" if total_counts.get("any@" + id, 0) > 0 else "%s ○") % id.to_upper())
+    var title: String = id.to_upper()
+    if targets.has(id):
+      var particle: String = targets[id].target.get_slice("@", 0)
+      title += " · " + (PARTICLES.label(particle) if PARTICLES.is_selector(particle) else particle)
+    parts.append(title + (" ✓" if _clear_detector_met(id) else " ○"))
   clear_progress.text = "Clear: " + (" AND " if level.get("clear_mode", "and") == "and" else " OR ").join(parts)
+
+func _clear_detector_met(id: String) -> bool:
+  var target: Dictionary = level.get("clear_targets", {}).get(id, {})
+  return _goal_count(total_counts, target.get("key", "any@" + id), target.get("combination", PackedStringArray())) > 0
 
 func _clear_requirement_met() -> bool:
   if not level.has("clear_ids"): return not total_counts.is_empty()
   var all_required: bool = level.get("clear_mode", "and") == "and"
   for id in level.clear_ids:
-    var detected: bool = total_counts.get("any@" + id, 0) > 0
+    var detected := _clear_detector_met(id)
     if all_required and not detected: return false
     if not all_required and detected: return true
   return all_required
@@ -515,7 +522,12 @@ func _add_cost_requirement(parent: Container, limit: float) -> void:
   parent.add_child(label)
   cost_rows.append({"label": label, "limit": limit})
 
-func _add_output_meter(parent: Container, key: String, target: String, period: float) -> void:
+func _add_output_meters(parent: Container, rule: Dictionary) -> void:
+  var combinations: Dictionary = rule.get("combinations", {})
+  for key in rule.periods:
+    _add_output_meter(parent, key, rule.targets.get(key, key), rule.periods[key], combinations.get(key, PackedStringArray()))
+
+func _add_output_meter(parent: Container, key: String, target: String, period: float, combination := PackedStringArray()) -> void:
   var column := VBoxContainer.new()
   column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   column.add_theme_constant_override("separation", 2)
@@ -545,7 +557,8 @@ func _add_output_meter(parent: Container, key: String, target: String, period: f
   meter.output_name = detail
   meter.target_period = period
   column.add_child(meter)
-  output_rows.append({"key": key, "meter": meter, "name_label": name_label, "caption": caption, "requirement": "≤%s ticks" % OUTPUT_METER.format_period(period)})
+  output_rows.append({"key": key, "combination": combination, "meter": meter, "name_label": name_label,
+    "caption": caption, "requirement": "≤%s ticks" % OUTPUT_METER.format_period(period)})
 
 func _load_initial_board() -> void:
   running = false
@@ -1028,7 +1041,7 @@ func _update_hud_actions() -> void:
 
 func _refresh_output() -> void:
   for row in output_rows:
-    var period := _output_period(row.key)
+    var period := _output_period(row.key, row.combination)
     row.meter.set_period(period, forecast != null, forecast_grid_ticks)
     var value: String = row.requirement
     if forecast_grid_ticks > 0.0:
@@ -1039,8 +1052,8 @@ func _refresh_output() -> void:
     row.name_label.tooltip_text = tooltip
     row.caption.tooltip_text = tooltip
 
-func _output_period(key: String) -> float:
-  var count := _goal_count(forecast_counts, key)
+func _output_period(key: String, combination := PackedStringArray()) -> float:
+  var count := _goal_count(forecast_counts, key, combination)
   return forecast_grid_ticks / count if forecast_grid_ticks > 0.0 and count > 0 else INF
 
 func _drop_inventory(kind: String, screen_position: Vector2) -> void:
@@ -1165,12 +1178,12 @@ func _update_clear(first_detection: bool) -> void:
   completed = true
   var previous_count := earned_medals.size()
   if first_detection and cost <= level.medals.cost: earned_medals.append("cost")
-  var period_targets: Dictionary = level.get("throughput_rule", {}).get("periods", {"any": level.medals.throughput})
-  if "throughput" not in earned_medals and _meets_output(period_targets, forecast_counts, forecast_grid_ticks):
+  var throughput: Dictionary = level.get("throughput_rule", {"periods": {"any": level.medals.throughput}})
+  if "throughput" not in earned_medals and _meets_output(throughput.periods, forecast_counts, forecast_grid_ticks, throughput.get("combinations", {})):
     earned_medals.append("throughput")
   if "star" not in earned_medals:
     for rule in level.medals.star:
-      if _meets_build_conditions(rule) and _meets_output(rule.periods, forecast_counts, forecast_grid_ticks):
+      if _meets_build_conditions(rule) and _meets_output(rule.periods, forecast_counts, forecast_grid_ticks, rule.get("combinations", {})):
         earned_medals.append("star")
         break
   if first_detection or previous_count != earned_medals.size(): _save_run_progress()
@@ -1255,22 +1268,37 @@ func _check_star_segment(from: Vector2, to: Vector2, radius: float) -> void:
     _refresh_star_labels()
     queue_redraw()
 
-func _goal_count(counts: Dictionary, key: String) -> int:
+func _goal_count(counts: Dictionary, key: String, combination := PackedStringArray()) -> int:
   var particle := key.get_slice("@", 0)
   var suffix := "@" + key.get_slice("@", 1) if "@" in key else ""
+  if not combination.is_empty():
+    var stack: Array[int] = []
+    for token in combination:
+      if token in ["and", "or"]:
+        var right: int = stack.pop_back()
+        var left: int = stack.pop_back()
+        # AND is limited by its slowest requirement. OR between requirements takes the best branch.
+        stack.append(mini(left, right) if token == "and" else maxi(left, right))
+      else:
+        stack.append(_count_output_pool(counts, token.split(",", false), suffix))
+    return stack[0]
   if not (particle.begins_with("[") and particle.ends_with("]")):
     return int(counts.get(key, 0))
-  var names := particle.substr(1, particle.length() - 2).split(",", false)
+  return _count_output_pool(counts, particle.substr(1, particle.length() - 2).split(",", false), suffix)
+
+func _count_output_pool(counts: Dictionary, names: PackedStringArray, suffix: String) -> int:
   var total := 0
+  var seen := {}
   for name in names:
     # Colour-specific counts are also included in their broad flavour count.
-    if PARTICLES.family(name) in names: continue
+    if seen.has(name) or PARTICLES.family(name) in names: continue
+    seen[name] = true
     total += int(counts.get(name + suffix, 0))
   return total
 
-func _meets_output(periods: Dictionary, counts: Dictionary, ticks: float) -> bool:
+func _meets_output(periods: Dictionary, counts: Dictionary, ticks: float, combinations := {}) -> bool:
   for key in periods:
-    var count := _goal_count(counts, key)
+    var count := _goal_count(counts, key, combinations.get(key, PackedStringArray()))
     if ticks <= 0.0 or count <= 0: return false
     var actual := ticks / count
     if actual > periods[key] and absf(periods[key] / actual - 1.0) > 0.000001: return false

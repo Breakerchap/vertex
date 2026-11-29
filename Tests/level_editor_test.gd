@@ -123,8 +123,9 @@ func _ready() -> void:
   assert(editor.parsed.medals.throughput == 0.25 and editor.parsed.medals.cost == 20.0)
   assert(editor.source.text.contains("period=1/4"), "Bare values in the settings controls should mean ticks per particle.")
   assert(editor.parsed.medals.star[0].cost == 10.0)
-  assert(editor.parsed.medals.star[1].periods.has("[up_r]"))
-  assert(editor.parsed.medals.star[1].targets["[up_r]"] == "[(electron OR up) AND up_r]")
+  var combination_key := "[electron up or up_r and]"
+  assert(editor.parsed.medals.star[1].periods.has(combination_key))
+  assert(editor.parsed.medals.star[1].targets[combination_key] == "[(electron OR up) AND up_r]")
   assert(editor.parsed.medals.star[1].no_buildings == ["reflector", "magnet"])
   assert(editor.parsed.medals.star[1].hit_stars)
   assert(editor.source.text.contains("[(electron OR up) AND up_r]"))
@@ -247,7 +248,7 @@ func _check_detector_objectives(editor) -> void:
   assert(editor.detector_options.size() == 2)
   assert(editor.clear_detectors.get_child_count() == 2)
   editor.clear_mode_input.select(1)
-  for choice in editor.clear_detectors.get_children(): choice.button_pressed = true
+  for row in editor.clear_detectors.get_children(): row.get_meta("condition").choice.button_pressed = true
   editor.throughput_medal_input.text = ""
   editor._add_star_output(editor.throughput_outputs)
   editor._add_star_output(editor.throughput_outputs)
@@ -263,7 +264,7 @@ func _check_detector_objectives(editor) -> void:
   assert(editor.parsed.medals.star[0].periods.has("any@d2"))
   assert(editor.parsed.buildings[0].id == "d1" and editor.parsed.buildings[1].id == "d2")
   editor._open_settings()
-  assert(editor.clear_detectors.get_child(0).button_pressed and editor.clear_detectors.get_child(1).button_pressed)
+  for row in editor.clear_detectors.get_children(): assert(row.get_meta("condition").choice.button_pressed)
   assert(editor.throughput_outputs.get_child(1).get_meta("output").destination.get_selected_metadata() == "d2")
   editor.settings_dialog.hide()
   editor._move_block(Vector2i(0, 0), Vector2i(2, 2))

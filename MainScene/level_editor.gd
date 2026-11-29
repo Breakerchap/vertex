@@ -980,6 +980,7 @@ func _build_visual_form() -> void:
     visual_form.add_child(heading)
     var particles := PARTICLE_PICKER.new()
     particles.sequence = entry.kind == "emitter"
+    particles.alternatives = entry.kind == "detector"
     if particles.sequence:
       particles.load_text(", ".join(entry.particles))
     else:
@@ -1125,6 +1126,7 @@ func _build_property_form(declaration: String) -> void:
     if part.begins_with("["):
       var particle_field := PARTICLE_PICKER.new()
       particle_field.sequence = blocks[selected_block].entries[0].kind != "detector"
+      particle_field.alternatives = not particle_field.sequence
       particle_field.load_text(part.substr(1, part.length() - 2))
       field = particle_field
     else:
@@ -1197,12 +1199,12 @@ func _remove_detector_objectives(updated: String, deleted: PackedStringArray) ->
     var kind := span.get_string(1).to_lower()
     var replacement := ""
     if kind == "clear":
-      var ids := PackedStringArray()
+      var clauses := PackedStringArray()
       for id in parsed.clear_ids:
-        if id not in deleted: ids.append(id)
-      if ids.size() == parsed.clear_ids.size(): continue
-      if not ids.is_empty():
-        replacement = "clear: {%s};" % (" " + parsed.clear_mode.to_upper() + " ").join(ids)
+        if id not in deleted: clauses.append(_clear_clause(id))
+      if clauses.size() == parsed.clear_ids.size(): continue
+      if not clauses.is_empty():
+        replacement = "clear: {%s};" % (" " + parsed.clear_mode.to_upper() + " ").join(clauses)
     elif kind in ["rate_medal", "throughput_medal", "star_medal"]:
       var body := updated.substr(span.get_start(2), span.get_end(2) - span.get_start(2))
       var conditions := PackedStringArray()
@@ -1272,8 +1274,14 @@ func _add_star_rule(rule: Dictionary = {}) -> void:
   column.add_child(output_rows)
   UI.button(header, "+ Output condition", func() -> void: _add_star_output(output_rows))
   UI.button(header, "Remove set", func() -> void: panel.queue_free())
+  var conjunction := RegEx.new()
+  conjunction.compile("(?i)\\band\\b")
+  var combinations: Dictionary = rule.get("combinations", {})
   for key in rule.get("periods", {}):
-    _add_star_output(output_rows, rule.targets.get(key, key), rule.periods[key])
+    var target: String = rule.targets.get(key, key)
+    # A legacy goal intersection becomes its equivalent list of accepted particles when saved as a medal.
+    if not combinations.has(key) and conjunction.search(target) != null: target = key
+    _add_star_output(output_rows, target, rule.periods[key])
   var cost_field := _medal_field(column, "Maximum build cost", "Optional")
   if rule.has("cost"): cost_field.text = _medal_value(rule.cost)
   var excluded := _medal_field(column, "Excluded buildings (comma-separated)", "e.g. reflector, magnet")
@@ -1291,11 +1299,7 @@ func _add_star_output(parent: VBoxContainer, target := "any", period := 4.0) -> 
   parent.add_child(row)
   var controls := HFlowContainer.new()
   row.add_child(controls)
-  var selection := OptionButton.new()
-  selection.add_item("Total output")
-  selection.add_item("Specific particles")
-  selection.select(0 if target == "any" else 1)
-  controls.add_child(selection)
+  var selection := _particle_condition_choice(controls, "Total output", target)
   var destination := OptionButton.new()
   destination.fit_to_longest_item = false
   destination.custom_minimum_size.x = 150
@@ -1310,18 +1314,50 @@ func _add_star_output(parent: VBoxContainer, target := "any", period := 4.0) -> 
   var amount := LineEdit.new()
   amount.text = PARSER.format_period(period)
   amount.placeholder_text = "Max period (ticks)"
-  amount.tooltip_text = "Maximum average ticks between detected particles. Smaller is better."
+  amount.tooltip_text = "Maximum average ticks between detections. Each side of AND must meet this limit."
   amount.custom_minimum_size.x = 120
   controls.add_child(amount)
   UI.button(controls, "Remove output", func() -> void: row.queue_free())
+  var fields := _particle_condition_fields(row, selection, target)
+  fields.merge({"amount": amount, "destination": destination})
+  row.set_meta("output", fields)
+
+func _particle_condition_choice(parent: Container, default_text: String, target: String) -> OptionButton:
+  var selection := OptionButton.new()
+  selection.add_item(default_text)
+  selection.add_item("Specific particles")
+  selection.select(0 if target == "any" else 1)
+  parent.add_child(selection)
+  return selection
+
+func _particle_condition_fields(parent: Container, selection: OptionButton, target: String) -> Dictionary:
   var expression := PARTICLE_PICKER.new()
-  row.add_child(expression)
   var bracketed := target.begins_with("[") and target.ends_with("]")
-  if target != "any":
-    expression.load_text(target.substr(1, target.length() - 2) if bracketed else target)
+  if target != "any": expression.load_text(target.substr(1, target.length() - 2) if bracketed else target)
+  parent.add_child(expression)
   expression.visible = selection.selected == 1
   selection.item_selected.connect(func(index: int) -> void: expression.visible = index == 1)
-  row.set_meta("output", {"selection": selection, "amount": amount, "expression": expression, "bracketed": bracketed, "destination": destination})
+  return {"selection": selection, "expression": expression, "bracketed": bracketed}
+
+func _add_clear_detector(option: Dictionary) -> void:
+  var row := VBoxContainer.new()
+  clear_detectors.add_child(row)
+  var choice := CheckBox.new()
+  choice.text = _detector_label(option)
+  choice.button_pressed = option.id in parsed.get("clear_ids", [])
+  row.add_child(choice)
+  var filters := VBoxContainer.new()
+  row.add_child(filters)
+  filters.visible = choice.button_pressed
+  choice.toggled.connect(func(checked: bool) -> void: filters.visible = checked)
+  var target := _clear_clause(option.id).get_slice("@", 0) if parsed.get("clear_targets", {}).has(option.id) else "any"
+  var selection := _particle_condition_choice(filters, "Any accepted particle", target)
+  var fields := _particle_condition_fields(filters, selection, target)
+  fields.merge({"choice": choice, "id": option.id})
+  row.set_meta("condition", fields)
+
+func _clear_clause(id: String) -> String:
+  return parsed.get("clear_targets", {}).get(id, {}).get("target", id)
 
 func _medal_value(value: float) -> String:
   return String.num_scientific(value)
@@ -1363,17 +1399,20 @@ func _read_output_rows(parent: VBoxContainer) -> PackedStringArray:
   for row in parent.get_children():
     if row.is_queued_for_deletion(): continue
     var output: Dictionary = row.get_meta("output")
-    var target := "any"
-    if output.selection.selected == 1:
-      target = output.expression.source_text()
-      if target.is_empty():
-        settings_error.text = "Choose a particle expression for each specific output."
-        return PackedStringArray()
-      if output.bracketed or not PARSER._valid_particle(target): target = "[" + target + "]"
+    var target := _read_particle_condition(output)
+    if target.is_empty(): return PackedStringArray()
     var id: String = output.destination.get_item_metadata(output.destination.selected)
     if not id.is_empty(): target += "@" + id
     conditions.append("%s: %s" % [target, PARSER.editor_period_text(output.amount.text)])
   return conditions
+
+func _read_particle_condition(fields: Dictionary) -> String:
+  if fields.selection.selected == 0: return "any"
+  var target: String = fields.expression.source_text()
+  if target.is_empty():
+    settings_error.text = "Choose particles for each specific condition."
+    return ""
+  return "[" + target + "]" if fields.bracketed or not PARSER._valid_particle(target) else target
 
 func _throughput_body(data: Dictionary) -> String:
   if not data.has("throughput_rule"): return "period=" + PARSER.format_period(data.medals.throughput)
@@ -1391,12 +1430,7 @@ func _open_settings() -> void:
   settings_error.text = ""
   clear_mode_input.select(0 if not parsed.has("clear_ids") else (1 if parsed.clear_mode == "and" else 2))
   clear_detectors.visible = clear_mode_input.selected != 0
-  for option in detector_options:
-    var choice := CheckBox.new()
-    choice.text = _detector_label(option)
-    choice.set_meta("detector_id", option.id)
-    choice.button_pressed = option.id in parsed.get("clear_ids", [])
-    clear_detectors.add_child(choice)
+  for option in detector_options: _add_clear_detector(option)
   if detector_options.is_empty(): clear_detectors.add_child(UI.label("Place a detector on the board first."))
   title_input.text = str(parsed.get("title", ""))
   rotation_input.select(rotation_input.get_item_index(parsed.rotation_steps))
@@ -1415,13 +1449,23 @@ func _open_settings() -> void:
 func _apply_settings() -> void:
   settings_error.text = ""
   var clear_ids := PackedStringArray()
+  var clear_clauses := PackedStringArray()
   if clear_mode_input.selected != 0:
-    for choice in clear_detectors.get_children():
-      if choice is CheckBox and choice.button_pressed: clear_ids.append(choice.get_meta("detector_id"))
+    for row in clear_detectors.get_children():
+      if not row.has_meta("condition"): continue
+      var fields: Dictionary = row.get_meta("condition")
+      if not fields.choice.button_pressed: continue
+      var target := _read_particle_condition(fields)
+      if target.is_empty(): return
+      clear_ids.append(fields.id)
+      clear_clauses.append(fields.id if target == "any" else target + "@" + fields.id)
     if clear_ids.is_empty():
       settings_error.text = "Select at least one detector to clear the level."
       return
-  var clear_body := (" AND " if clear_mode_input.selected == 1 else " OR ").join(clear_ids)
+  var clear_body := (" AND " if clear_mode_input.selected == 1 else " OR ").join(clear_clauses)
+  var old_clear := PackedStringArray()
+  for id in parsed.get("clear_ids", []): old_clear.append(_clear_clause(id))
+  var old_clear_body := (" AND " if parsed.get("clear_mode", "and") == "and" else " OR ").join(old_clear)
   var throughput_parts := _read_output_rows(throughput_outputs)
   if not settings_error.text.is_empty(): return
   var throughput_body := PARSER.editor_period_text(throughput_medal_input.text)
@@ -1485,8 +1529,9 @@ func _apply_settings() -> void:
     var kind := item.get_string(1).to_lower()
     if kind == "clear":
       found_clear = true
-      var declaration := "clear: {%s};" % clear_body if not clear_body.is_empty() else ""
-      edits.append({"span": item, "text": declaration})
+      if clear_body != old_clear_body:
+        var declaration := "clear: {%s};" % clear_body if not clear_body.is_empty() else ""
+        edits.append({"span": item, "text": declaration})
     elif kind == "detector":
       var options: Array[Dictionary] = []
       var needs_ids := false

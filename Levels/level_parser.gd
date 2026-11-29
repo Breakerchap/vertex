@@ -159,40 +159,57 @@ static func _valid_detector_id(id: String) -> bool:
   return id not in ["and", "or", "any"] and pattern.search(id) != null
 
 static func _parse_clear(body: String) -> Dictionary:
-  var expression := body.strip_edges().to_lower()
-  var pattern := RegEx.new()
-  pattern.compile("\\s+")
-  var words := pattern.sub(expression, " ", true).split(" ", false)
-  if words.size() == 0 or words.size() % 2 == 0:
-    return {"error": "Clear needs detector ids separated by AND or OR."}
-  var ids: Array[String] = []
-  var mode := "and"
-  for index in range(words.size()):
-    var word := words[index]
-    if index % 2 == 0:
-      if not _valid_detector_id(word) or word in ids: return {"error": "Invalid or repeated clear detector: " + word}
-      ids.append(word)
-    elif word not in ["and", "or"] or (index > 1 and word != mode):
+  var separators := RegEx.new()
+  separators.compile("(?i)\\[[^\\]]*\\]|\\b(?:and|or)\\b")
+  var clauses := PackedStringArray()
+  var start := 0
+  var mode := ""
+  for token in separators.search_all(body):
+    var word := token.get_string().to_lower()
+    if word.begins_with("["): continue
+    if not mode.is_empty() and word != mode:
       return {"error": "Use either AND or OR between all clear detectors."}
-    else:
-      mode = word
-  return {"clear_ids": ids, "clear_mode": mode}
+    mode = word
+    clauses.append(body.substr(start, token.get_start() - start).strip_edges())
+    start = token.get_end()
+  clauses.append(body.substr(start).strip_edges())
+  var ids: Array[String] = []
+  var targets := {}
+  for clause in clauses:
+    var id := clause.get_slice("@", 1 if "@" in clause else 0).strip_edges().to_lower()
+    if not _valid_detector_id(id): return {"error": "Invalid clear detector: " + clause}
+    if id in ids: return {"error": "Use one expression per clear detector, e.g. [electron AND photon]@" + id}
+    ids.append(id)
+    if "@" in clause:
+      var output := _parse_output_target(clause)
+      if output.has("error"): return output
+      if output.key != "any@" + id: targets[id] = output
+  var rule := {"clear_ids": ids, "clear_mode": "and" if mode.is_empty() else mode}
+  if not targets.is_empty(): rule.clear_targets = targets
+  return rule
 
-static func _parse_output_target(target: String) -> Dictionary:
+static func _parse_output_target(target: String, require_each := true) -> Dictionary:
   if "@" in target:
     var parts := target.split("@")
     if parts.size() != 2 or not _valid_detector_id(parts[1].strip_edges().to_lower()):
       return {"error": "Use particle@detector_id for detector output."}
     var id := parts[1].strip_edges().to_lower()
-    var base := _parse_output_target(parts[0].strip_edges())
+    var base := _parse_output_target(parts[0].strip_edges(), require_each)
     if base.has("error"): return base
-    return {"key": base.key + "@" + id, "target": base.target + "@" + id}
+    base.key += "@" + id
+    base.target += "@" + id
+    return base
   if target.to_lower() == "any": return {"key": "any", "target": "any"}
   if target.begins_with("[") and target.ends_with("]"):
-    var expression := particle_expression(target.substr(1, target.length() - 2))
+    var expression := _particle_tokens(target.substr(1, target.length() - 2))
     if expression.has("error"): return expression
-    if expression.accepted.is_empty(): return {"error": "Output expression matches no particle: " + target}
-    return {"key": "[" + ",".join(expression.accepted) + "]", "target": PARTICLES.current_expression(target)}
+    var tokens: Array[String] = expression.tokens
+    if require_each and "and" in tokens:
+      var combination := _output_combination(tokens)
+      return {"key": "[" + " ".join(tokens) + "]", "target": PARTICLES.current_expression(target), "combination": combination}
+    var accepted := _matching_particles(tokens)
+    if accepted.is_empty(): return {"error": "Output expression matches no particle: " + target}
+    return {"key": "[" + ",".join(accepted) + "]", "target": PARTICLES.current_expression(target)}
   var name := PARTICLES.current_name(target.to_lower())
   if not _valid_particle(name): return {"error": "Unknown output target: " + target}
   return {"key": name, "target": name}
@@ -212,6 +229,9 @@ static func _parse_star_medal(body: String, bare_periods := false) -> Dictionary
       if output.has("error"): return output
       key = output.key
       rule.targets[key] = output.target
+      if output.has("combination"):
+        if not rule.has("combinations"): rule.combinations = {}
+        rule.combinations[key] = output.combination
     if seen.has(key): return {"error": "Duplicate Star medal condition: " + target}
     seen[key] = true
     match key:
@@ -298,7 +318,7 @@ static func _parse_goal(body: String) -> Dictionary:
     if target.to_lower() == "cost":
       goal["cost"] = values
       continue
-    var output := _parse_output_target(target)
+    var output := _parse_output_target(target, false)
     if output.has("error"): return output
     goal[output.key] = values
     targets[output.key] = output.target
@@ -598,9 +618,8 @@ static func _range_values(value: String) -> Array[int]:
 static func _valid_particle(name: String) -> bool:
   return PARTICLES.is_selector(name)
 
-# Compile a particle expression into its matching particle names. AND binds
-# more tightly than OR; commas retain the original list's OR behavior.
-static func particle_expression(source: String) -> Dictionary:
+# AND binds more tightly than OR. Commas are another spelling of OR.
+static func _particle_tokens(source: String) -> Dictionary:
   var lexer := RegEx.new()
   lexer.compile("\\s*(" + PARTICLE_TOKEN + ")")
   var output: Array[String] = []
@@ -643,10 +662,20 @@ static func particle_expression(source: String) -> Dictionary:
     var operator: String = operators.pop_back()
     if operator == "(": return {"error": "Close the open bracket in the particle expression."}
     output.append(operator)
+  return {"particles": particles, "tokens": output}
+
+# Keep reading older detector declarations that used AND as a per-particle filter.
+static func particle_expression(source: String) -> Dictionary:
+  var expression := _particle_tokens(source)
+  if expression.has("error"): return expression
+  expression.accepted = _matching_particles(expression.tokens)
+  return expression
+
+static func _matching_particles(tokens: Array[String]) -> Array[String]:
   var accepted: Array[String] = []
   for name in PARTICLES.TYPES:
     var stack: Array[bool] = []
-    for token in output:
+    for token in tokens:
       if token in ["and", "or"]:
         var right: bool = stack.pop_back()
         var left: bool = stack.pop_back()
@@ -654,4 +683,19 @@ static func particle_expression(source: String) -> Dictionary:
       else:
         stack.append(name == token or PARTICLES.family(name) == token)
     if stack[0]: accepted.append(name)
-  return {"particles": particles, "accepted": accepted}
+  return accepted
+
+# Collapse OR-only subexpressions into pools before evaluating AND requirements.
+static func _output_combination(tokens: Array[String]) -> PackedStringArray:
+  var stack: Array[PackedStringArray] = []
+  for token in tokens:
+    if token not in ["and", "or"]:
+      stack.append(PackedStringArray([token]))
+      continue
+    var right: PackedStringArray = stack.pop_back()
+    var left: PackedStringArray = stack.pop_back()
+    if token == "or" and left.size() == 1 and right.size() == 1:
+      stack.append(PackedStringArray([left[0] + "," + right[0]]))
+    else:
+      stack.append(left + right + PackedStringArray([token]))
+  return stack[0]
