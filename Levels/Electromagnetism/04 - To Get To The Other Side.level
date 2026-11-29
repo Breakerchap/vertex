@@ -15,7 +15,7 @@ wall: {x=5, y=5, fixed=p}
 wall: {x=5, y=4, fixed=p}
 wall: {x=5, y=3, fixed=p}
 wall: {x=5, y=2, fixed=p}
-detector: {x=8, y=4, [photon]}
+detector: {x=8, y=4, [photon], fixed=p}
 
 
 inventory: {mirror=4, magnet=6};

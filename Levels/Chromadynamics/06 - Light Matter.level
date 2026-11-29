@@ -1,0 +1,21 @@
+title: 12 - Light Matter;
+order: 12;
+9 x 9;
+
+throughput_medal: {period=1.6};
+cost_medal: {160};
+star_medal: {any: period=1.6; cost: 280; no_buildings: pusher};
+
+emitter: {x=5, y=0, N, [electron], period=4.0, fixed=pr}
+emitter: {x=0, y=3, E, [up_r, up_b], period=4.0, fixed=pr}
+emitter: {x=8, y=5, W, [down_g], period=8.0, fixed=pr}
+emitter: {x=3, y=8, S, [positron], period=4.0, fixed=pr}
+
+
+
+detector: {x=8, y=4, [photon], fixed=p, id=d1};
+detector: {x=0, y=4, [photon], fixed=p, id=d2};
+detector: {x=4, y=4, [proton], fixed=p, id=d3};
+clear: {d1 AND d2 AND d3};
+
+inventory: {reflector=6, magnet=32, glass=8, filter=8, pusher=20};

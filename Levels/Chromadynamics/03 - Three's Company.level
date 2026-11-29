@@ -1,0 +1,22 @@
+title: 03 - Three's Company;
+order: 3;
+9 x 9;
+
+throughput_medal: { period=3 };
+cost_medal: { 45 };
+star_medal: { proton: period=3; cost: 95 };
+
+detector: {x=7, y=7, [proton], fixed=p}
+wall: {x=8, y=6, fixed=p}
+wall: {x=7, y=6, fixed=p}
+wall: {x=6, y=6, fixed=p}
+emitter: {x=0, y=2, E, [down_r, down_g, down_b], period=3}
+emitter: {x=8, y=2, W, [up_r, up_g, up_b], period=3}
+emitter: {x=4, y=0, N, [up_r, up_g, up_b], period=3}
+
+inventory: {magnet=12, filter=12, glass=4, pusher=6};
+
+no_build: {x=8, y=7};
+
+no_build: {x=6, y=7};
+no_build: {x=6..8, y=8};

@@ -1,4 +1,5 @@
-title: Pion Neutral;
+title: 07 - Chromatic Pairing;
+order: 7
 11 x 9;
 
 rate_medal: {1/step};
@@ -10,4 +11,4 @@ detector: {x=5, y=8, [pion_plus OR pion_minus], fixed=p}
 
 
 
-inventory: {reflector=0, magnet=20, glass=4, filter=0, pusher=8};
+inventory: {magnet=20, glass=4, filter=4, pusher=8};

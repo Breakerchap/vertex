@@ -1,0 +1,17 @@
+title: 09 - Colour Chaos;
+order: 9;
+11 x 12;
+
+throughput_medal: {period=1.25};
+cost_medal: {15};
+star_medal: {any: period=1.0};
+
+emitter: {x=8, y=0, NW, [up_r, up_g, up_b], period=3.0, fixed=pr}
+emitter: {x=0, y=2, NE, [up_r, up_g, up_b], period=3.0, fixed=pr}
+emitter: {x=0, y=10, SE, [up_r, up_g, up_b], period=3.0, fixed=pr}
+detector: {x=10, y=10, [up_r], fixed=p}
+detector: {x=10, y=6, [up_g], fixed=p}
+detector: {x=10, y=2, [up_b], fixed=p}
+
+
+inventory: {wall=4, filter=25, edge_wall=4};

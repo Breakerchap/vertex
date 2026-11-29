@@ -7,6 +7,7 @@ cost_medal: {15};
 star_medal: { hit_stars: true };
 star: { x = 4, y = 2 };
 star: { x = 4, y = 3 };
+star: { x = 5, y = 1 };
 
 emitter: {x=1, y=4, E, [electron], period=4, fixed=rp};
 emitter: {x=13, y=4, W, [positron], period=4, fixed=rp};

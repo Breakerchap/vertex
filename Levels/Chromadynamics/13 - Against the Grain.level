@@ -1,0 +1,14 @@
+title: 13 - Against the Grain;
+order: 13;
+
+7 x 9;
+order: 13;
+
+throughput_medal: {period=16.0};
+cost_medal: {105};
+star_medal: {neutron@d2: period=32.0; proton@d1: period=32.0};
+
+emitter: {x=3, y=0, N, [up_r, down_g, up_b], period=2.0, fixed=p}
+detector: {x=4, y=8, [proton], fixed=p, id=d1};
+detector: {x=2, y=8, [neutron], fixed=p, id=d2};
+inventory: {pusher=75};
