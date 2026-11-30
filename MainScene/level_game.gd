@@ -88,7 +88,6 @@ var star_hits := {}
 var star_labels: Array[Label] = []
 var star_hits_changed := false
 var completed: bool = false
-var selection_label: Label
 var output_rows: Array[Dictionary] = []
 var cost_rows: Array[Dictionary] = []
 var rotate_button: Button
@@ -278,9 +277,6 @@ func _create_hud() -> void:
   margin.add_child(column)
   _add_sidebar(layer)
   _add_level_heading(layer)
-  selection_label = Label.new()
-  UI.muted(selection_label)
-  column.add_child(selection_label)
   var actions := HFlowContainer.new()
   hud_actions = actions
   column.add_child(actions)
@@ -1028,12 +1024,6 @@ func _update_hud_actions() -> void:
   remove_button.disabled = simulating or not has_selection or selected_building.get_meta("fixed_position")
   remove_button.visible = not compact_layout or not remove_button.disabled
   remove_button.text = "Remove" if compact_layout else "Remove  " + UI.delete_key_label()
-  selection_label.visible = has_selection and (not compact_layout or hud_menu.button_pressed)
-  if has_selection:
-    var cell: Vector2i = selected_building.get_meta("cell")
-    selection_label.text = "%s (%d, %d)" % [kind.capitalize(), cell.x, cell.y]
-    if kind == "magnet":
-      selection_label.text += "  %s" % ("+" if selected_building.polarity > 0 else "−")
   stop_button.disabled = not simulating
   stop_button.visible = not compact_layout or simulating
   stop_button.text = "Build" if compact_layout else "Build  B"
