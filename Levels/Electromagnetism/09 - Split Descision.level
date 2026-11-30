@@ -1,0 +1,35 @@
+title: 09 - Split Decision;
+order: 9
+10 x 9;
+
+clear: {a AND b AND c};
+throughput_medal: {electron@a: period=8; photon@b: period=8; photon@c: period=8};
+cost_medal: {185};
+star_medal: {electron@a: period=8.0; photon@b: period=8.0; photon@c: period=8.0; no_buildings: reflector, glass};
+
+emitter: {x=0, y=4, E, [electron], period=4, fixed=rp}
+emitter: {x=9, y=0, N, [positron], period=8.0, fixed=pr}
+detector: {x=9, y=7, [electron], id=a, fixed=rp}
+detector: {x=7, y=4, [photon], id=b, fixed=rp}
+detector: {x=7, y=0, [photon], id=c, fixed=rp}
+
+
+
+wall: {x=7, y=5, fixed=rp}
+wall: {x=6, y=5, fixed=rp}
+
+
+
+wall: {x=8, y=5, fixed=rp}
+wall: {x=8, y=4, fixed=rp}
+wall: {x=8, y=2, fixed=rp}
+wall: {x=8, y=3, fixed=rp}
+wall: {x=8, y=1, fixed=rp}
+wall: {x=8, y=0, fixed=rp}
+wall: {x=6, y=6, fixed=p}
+
+
+
+inventory: {reflector=8, magnet=24, glass=16, pusher=16};
+magnet: {x=9, y=6, -, fixed=pc}
+

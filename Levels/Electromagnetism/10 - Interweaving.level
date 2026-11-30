@@ -1,0 +1,16 @@
+title: 10 - Interweaving;
+order: 10
+9 x 9;
+
+throughput_medal: {period=1.0};
+cost_medal: {120};
+star_medal: {any: period=1.0; cost: 200};
+
+emitter: {x=0, y=5, E, [electron], period=4.0, fixed=pr}
+emitter: {x=8, y=2, NW, [electron], period=4.0, fixed=pr}
+emitter: {x=0, y=2, NE, [positron], period=4.0, fixed=pr}
+emitter: {x=8, y=5, W, [positron], period=4.0, fixed=pr}
+detector: {x=4, y=0, [electron OR positron], fixed=p, id=d1}
+
+inventory: {magnet=24};
+clear: {d1};
