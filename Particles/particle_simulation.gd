@@ -18,17 +18,16 @@ const MAX_MOTION_EVENTS_PER_TICK := 256
 const MAGNETIC_EDGE_TOLERANCE := SimulationGrid.CELL * 0.0001
 const QUARK_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]
 
+var _pending_time := 0.0
 @export var running := true:
   set(value):
     running = value
-    set_physics_process(running or _pending_ticks > 0)
+    set_physics_process(running or _pending_time > EPSILON)
 @export_range(0.25, 4.0, 0.25) var simulation_speed := 1.0
 
 var _accumulated_time := 0.0
-var _pending_ticks := 0
 var _step_phase := 0.0
 var _ticks_into_step := 0
-var pause_requested := false
 var level_bounds_enabled := false
 var level_bounds: Rect2
 var track_particle_paths := false
@@ -36,23 +35,17 @@ var track_particle_paths := false
 func _physics_process(delta: float) -> void:
   var tick_duration := 1.0 / float(Engine.physics_ticks_per_second)
   if not running:
-    if _pending_ticks > 0:
-      _pending_ticks -= 1
-      step_simulation(SimulationGrid.TICK)
-    set_physics_process(running or _pending_ticks > 0)
+    if _pending_time > EPSILON:
+      var amount := minf(SimulationGrid.TICK, _pending_time)
+      _pending_time = maxf(0.0, _pending_time - amount)
+      step_simulation(amount)
+    set_physics_process(running or _pending_time > EPSILON)
     return
-  _pending_ticks = 0
+  _pending_time = 0.0
   _accumulated_time += delta * maxf(get_playback_speed(), 0.0)
   while running and _accumulated_time + EPSILON >= tick_duration:
     _accumulated_time = maxf(0.0, _accumulated_time - tick_duration)
-    var amount := SimulationGrid.TICK
-    if pause_requested and _ticks_into_step == SimulationGrid.GRID_TICKS_PER_STEP - 1:
-      amount = minf(amount, 1.0 - _step_phase)
-    step_simulation(amount)
-    if pause_requested and _step_phase == 0.0 and _ticks_into_step == 0:
-      running = false
-      pause_requested = false
-      _accumulated_time = 0.0
+    step_simulation(SimulationGrid.TICK)
 
 func get_playback_speed() -> float:
   return simulation_speed
@@ -63,12 +56,13 @@ func set_playback_speed(speed: float) -> void:
 func request_steps(count: int) -> void:
   running = false
   _accumulated_time = 0.0
-  _pending_ticks += maxi(count, 0) * SimulationGrid.TICKS_PER_STEP
-  set_physics_process(_pending_ticks > 0)
+  for _index in range(maxi(count, 0)):
+    _pending_time += 1.0 - _step_phase if _pending_time <= EPSILON else 1.0
+  set_physics_process(_pending_time > EPSILON)
 
 func cancel_pending_steps() -> void:
-  _pending_ticks = 0
-  pause_requested = false
+  _pending_time = 0.0
+  _accumulated_time = 0.0
   set_physics_process(running)
 
 func reset_step_clock() -> void:

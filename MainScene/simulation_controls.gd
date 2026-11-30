@@ -31,7 +31,8 @@ func _toggle_running() -> void:
   if simulation.has_method("begin_run") and not simulation.simulating:
     simulation.begin_run()
   if simulation.running:
-    simulation.pause_requested = not simulation.pause_requested
+    simulation.running = false
+    simulation.cancel_pending_steps()
   else:
     simulation.cancel_pending_steps()
     simulation.running = true
@@ -62,7 +63,7 @@ func _reset_speed() -> void:
   _update_controls()
 
 func _update_controls() -> void:
-  play_pause.text = ("Cancel pause" if simulation.pause_requested else "Pause") if simulation.running else "Play"
+  play_pause.text = "Pause" if simulation.running else "Play"
   play_pause.tooltip_text = "Pause the simulation (Space)" if simulation.running else "Run the simulation (Space)"
   var speed := simulation.get_playback_speed()
   speed_label.text = "%s×" % String.num(speed, 2)

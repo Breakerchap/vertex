@@ -10,7 +10,7 @@ colour = 0
 charge = 0
 mass = 0.0
 speed = 1.5
-size = 0.55
+size = 0.275
 
 [node name="Sprite2D" parent="." index="0"]
 texture = ExtResource("2")
