@@ -3,7 +3,7 @@ order: 4;
 10 x 5;
 
 throughput_medal: {period=6.0};
-cost_medal: {80};
+cost_medal: {50};
 star_medal: {any: period=12.0; no_buildings: magnet, glass};
 
 emitter: {x=0, y=2, E, [up_r, down_g, up_b], period=2.0, fixed=pr}

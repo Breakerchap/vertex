@@ -328,7 +328,7 @@ func _check_map_stars() -> void:
 func _check_pusher_stars() -> void:
   var game = GAME.instantiate()
   game.editor_playtest = true
-  game.level_override = PARSER.parse("3 x 3; goal: {photon: 1, 2, 3}; star: {x=1,y=2}; emitter: {x=0,y=1,E,[photon]}; pusher: {x=1,y=1,N};")
+  game.level_override = PARSER.parse("3 x 3; goal: {photon: 1, 2, 3}; star: {x=1,y=2}; emitter: {x=0,y=1,E,[electron]}; pusher: {x=1,y=1,N};")
   get_tree().root.add_child(game)
   game.begin_run()
   _run_steps(game, 0.25)

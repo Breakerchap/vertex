@@ -4,7 +4,7 @@
 [ext_resource type="Texture2D" uid="uid://4inb8yf6mfbw" path="res://Buildings/Emitter/emitter.png" id="2_dw3pc"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ixai"]
-size = Vector2(126, 126)
+size = Vector2(128, 128)
 
 [node name="Emitter" type="Node2D" unique_id=1992377071]
 scale = Vector2(0.8, 0.8)

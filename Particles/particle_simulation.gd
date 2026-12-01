@@ -467,6 +467,8 @@ func _gluon_edge_impact(from: Vector2, motion: Vector2) -> Dictionary:
 func _settle_impact(particle: Particle, hit: Dictionary, time: float, obstacles: Array[Node], tiles: Dictionary) -> Dictionary:
   var elapsed := 0.0
   while not hit.is_empty():
+    if hit.get("activate_pusher", false):
+      hit.target.next_push()
     if not hit.target is BOSON:
       _absorb_at_building(particle, hit)
       return {}
@@ -519,6 +521,8 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
   var device: String = tile.get_meta("device", "")
   if particle.flavour == Particle.Flavour.NEUTRINO and device not in ["glass", "holder"]: return {}
   if device == "pusher":
+    if particle.flavour == Particle.Flavour.PHOTON:
+      return {"target": tile, "at": particle.motion_position(), "activate_pusher": true}
     var pushed_from := {}
     while device == "pusher" and not pushed_from.has(tile):
       var shift: Vector2 = tile.next_push()

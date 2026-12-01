@@ -1,10 +1,10 @@
-title: 09 - Split Decision;
-order: 9
+title: 10 - Split Decision;
+order: 10;
 10 x 9;
 
 clear: {a AND b AND c};
 throughput_medal: {electron@a: period=8; photon@b: period=8; photon@c: period=8};
-cost_medal: {185};
+cost_medal: {155};
 star_medal: {electron@a: period=8.0; photon@b: period=8.0; photon@c: period=8.0; no_buildings: reflector, glass};
 
 emitter: {x=0, y=4, E, [electron], period=4, fixed=rp}

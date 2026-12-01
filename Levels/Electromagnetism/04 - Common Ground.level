@@ -1,0 +1,16 @@
+title: 04 - Common Ground;
+order: 4
+11 x 9;
+
+throughput_medal: {period=1};
+cost_medal: {20};
+star_medal: {photon: period=1; cost: 120};
+
+emitter: {x=9, y=6, W, [positron, electron], period=2, fixed=pr}
+emitter: {x=1, y=2, E, [electron, positron], period=2, fixed=pr}
+
+
+inventory: {mirror=8, magnet=12};
+detector: {x=5, y=4, [photon], fixed=p}
+wall: {x=9, y=2, fixed=p}
+wall: {x=1, y=6, fixed=p}

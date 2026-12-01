@@ -1,9 +1,9 @@
-title: 04 - To Get to the Other Side;
-order: 4
+title: 07 - To Get to the Other Side;
+order: 7;
 9 x 9;
 
 throughput_medal: {period=2};
-cost_medal: {80};
+cost_medal: {90};
 star_medal: {photon: period=2; no_buildings: reflector};
 
 

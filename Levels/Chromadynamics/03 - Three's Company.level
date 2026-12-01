@@ -3,8 +3,8 @@ order: 3;
 9 x 9;
 
 throughput_medal: { period=3 };
-cost_medal: { 45 };
-star_medal: { proton: period=3; cost: 95 };
+cost_medal: { 0 };
+star_medal: { proton: period=3; cost: 0 };
 
 detector: {x=7, y=7, [proton], fixed=p}
 wall: {x=8, y=6, fixed=p}

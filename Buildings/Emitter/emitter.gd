@@ -11,6 +11,8 @@ const BOSON = preload("res://Particles/Boson/boson.gd")
   set(value):
     orientation = posmod(value, 8)
     rotation = orientation * PI / 4.0
+    if is_node_ready():
+      collision_shape.rotation = -rotation
 
 @export var particleFlavour: Particle.Flavour = Particle.Flavour.ELECTRON
 @export var isAnti: bool = false
@@ -31,6 +33,7 @@ var _gluon_cooldown := 0.0
 
 func _ready() -> void:
   super._ready()
+  collision_shape.rotation = -rotation
   if Engine.is_editor_hint():
     return
   add_to_group("particle_emitters")
@@ -128,9 +131,11 @@ func _gluon_emission_blocked(flavour: Particle.Flavour) -> bool:
 func _last_gluon_covers_front() -> bool:
   if not is_instance_valid(last_gluon) or last_gluon.is_queued_for_deletion():
     return false
-  var body := collision_shape.shape as RectangleShape2D
-  var mouth := collision_shape.to_global(Vector2(body.size.x * 0.5, 0.0))
-  return last_gluon.trail_overlaps(mouth, mouth.distance_to(global_position))
+  var heading := global_transform.x.normalized()
+  var half_cell := GRID_SIZE * 0.5
+  var distance := half_cell / maxf(absf(heading.x), absf(heading.y))
+  var mouth := global_position + heading * distance
+  return last_gluon.trail_overlaps(mouth, distance)
 
 func _simulation() -> ParticleSimulation:
   var node := get_parent()

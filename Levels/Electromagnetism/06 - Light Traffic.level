@@ -1,5 +1,5 @@
-title: 08 - Light Traffic;
-order: 8;
+title: 06 - Light Traffic;
+order: 6;
 7 x 9;
 
 throughput_medal: {any: period=0.6; any@d1: period=1.5; any@d2: period=1.0};

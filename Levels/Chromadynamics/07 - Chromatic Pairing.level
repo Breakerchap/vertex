@@ -3,7 +3,7 @@ order: 7
 11 x 9;
 
 rate_medal: {1/step};
-cost_medal: {95};
+cost_medal: {35};
 star_medal: {any: 1/step; no_buildings: glass, pusher};
 
 emitter: {x=5, y=0, N, [up_r, down_g, up_b, down_r], rate=2/step, fixed=pr}

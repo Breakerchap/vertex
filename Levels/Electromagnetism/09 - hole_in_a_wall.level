@@ -1,9 +1,9 @@
-title: 07 - Hole in the Wall; 
-order: 7;
+title: 09 - Hole in the Wall; 
+order: 9;
 11 x 9;
 
 throughput_medal: {period=2};
-cost_medal: {80};
+cost_medal: {200};
 star_medal: {photon: period=2; cost: 120};
 
 

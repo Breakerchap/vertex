@@ -3,7 +3,7 @@ order: 8;
 11 x 7;
 
 rate_medal: {6/step};
-cost_medal: {80};
+cost_medal: {120};
 star_medal: {any: 6/step; cost: 120};
 
 

@@ -159,16 +159,19 @@ func _pusher_contacts() -> void:
 
   _new_board()
   var pusher := _device("pusher", Vector2.ZERO)
-  _particle("photon", Vector2.LEFT)
-  _particle("electron", Vector2(0, -2), Vector2.DOWN, 1.5)
+  var photon := _particle("photon", Vector2.LEFT)
   var forecast := FORECAST.new(sim, [pusher])
-  sim.step_simulation(0.67)
-  forecast.shadow.step_simulation(0.67)
-  for simulation in [sim, forecast.shadow]:
-    var particles: Array[Particle] = simulation._particles()
-    _check(particles.size() == 1 and particles[0].flavour == Particle.Flavour.ELECTRON,
-      "The pushed photon should collide with a moving electron in both the live simulation and forecast.")
+  sim.step_simulation()
+  forecast.shadow.step_simulation()
+  _check(photon.is_queued_for_deletion() and not pusher.push_up,
+    "A photon should activate the pusher and be absorbed.")
+  _check(forecast.shadow._particles().is_empty() and not forecast.shadow._active_descendants("grid_buildings")[0].push_up,
+    "The forecast should also absorb the photon and activate the pusher.")
   forecast.dispose()
+  var following := _particle("electron", Vector2.LEFT)
+  sim.step_simulation()
+  _check(_at(following, Vector2.DOWN) and pusher.push_up,
+    "A photon should advance the direction of the next push.")
 
   _new_board()
   _device("pusher", Vector2.ZERO)
@@ -183,10 +186,10 @@ func _pusher_contacts() -> void:
     _new_board()
     var first := _device("pusher", Vector2.ZERO)
     var second := _device("pusher", Vector2.UP, {"orientation": orientation})
-    var photon := _particle("photon", Vector2.LEFT, Vector2.RIGHT, 1.0)
+    var electron := _particle("electron", Vector2.LEFT, Vector2.RIGHT, 1.0)
     sim.step_simulation()
     var expected := Vector2(1, -1) if orientation == 2 else Vector2.ZERO
-    _check(_at(photon, expected) and photon.direction == Vector2.RIGHT and not first.push_up and not second.push_up,
+    _check(_at(electron, expected) and electron.direction == Vector2.RIGHT and not first.push_up and not second.push_up,
       "A second pusher should act immediately, with each pusher firing once per chain.")
 
 func _rails_and_forecast() -> void:
@@ -484,9 +487,9 @@ func _reflectors_and_neutrino_holders() -> void:
   _new_board()
   _device("pusher", Vector2.ZERO)
   _device("reflector", Vector2.UP, {"orientation": 4})
-  var photon := _particle("photon", Vector2.LEFT)
+  var electron := _particle("electron", Vector2.LEFT)
   sim.step_simulation()
-  _check(sim._particles().size() == 1 and photon.direction == Vector2.DOWN, "A photon pushed into a reflector should reflect on impact.")
+  _check(sim._particles().size() == 1 and electron.direction == Vector2.DOWN, "A particle pushed into a reflector should reflect on impact.")
 
 func _muon_reaction_directions() -> void:
   _new_board()
@@ -879,6 +882,21 @@ func _gluon_trail_bounces_and_releases() -> void:
   _check(gluon.is_queued_for_deletion() and first.trapped_by == null and second.trapped_by == null and sim._particles().size() == 3,
     "The gluon should release both particles after contact even when their normal interaction is pass-through.")
 
+func _emitter_footprint() -> void:
+  _new_board()
+  var emitter := _device("emitter", Vector2.ZERO, {"start_on_ready": false}) as ParticleEmitter
+  var half := CELL * 0.5
+  for orientation in range(8):
+    emitter.orientation = orientation
+    for axis in [Vector2.RIGHT, Vector2.DOWN]:
+      var hit := emitter.sweep(axis * CELL, -axis * CELL, 0.0)
+      _check(not hit.is_empty() and is_equal_approx(hit.fraction, 0.5),
+        "An emitter should fill exactly one square at orientation %d." % orientation)
+      _check(emitter.sweep(axis * (half + 0.1), Vector2.ZERO, 0.0).is_empty(),
+        "An emitter should not extend beyond its square at orientation %d." % orientation)
+    _check(not emitter.sweep(Vector2.ONE * (half - 0.1), Vector2.ZERO, 0.0).is_empty(),
+      "An emitter should cover its square's corners at orientation %d." % orientation)
+
 func _emitter_periods() -> void:
   for period in [0.5, 1.0, 2.0, 3.0]:
     _new_board()
@@ -905,6 +923,7 @@ func _run() -> void:
     sim._physics_process(1.0 / 60.0)
   _check(sim._ticks_into_step == 1 and not sim.running, "The step control should advance one grid tick.")
   _movement_and_hitboxes()
+  _emitter_footprint()
   _emitter_periods()
   _devices()
   _pusher_contacts()

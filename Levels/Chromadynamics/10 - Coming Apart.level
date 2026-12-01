@@ -4,7 +4,7 @@ order: 10
 11 x 9;
 
 throughput_medal: {period=0.75};
-cost_medal: {120};
+cost_medal: {80};
 star_medal: {any: period=2.0};
 
 emitter: {x=1, y=0, N, [pion_minus], period=3.0, fixed=pr}
