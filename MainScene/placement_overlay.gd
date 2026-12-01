@@ -68,6 +68,7 @@ func _draw() -> void:
           kind = palette.selected
         if not palette.drag_kind.is_empty():
           kind = palette.drag_kind
+      if not game.editor_preview: kind = game._inventory_kind(kind)
       var dragging_building: bool = game.drag_cell.x >= 0 and is_instance_valid(game.selected_building)
       if kind.is_empty() and is_instance_valid(game.selected_building) and not game.selected_building.get_meta("fixed_position"):
         dragging_building = true

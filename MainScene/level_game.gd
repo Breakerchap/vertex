@@ -8,6 +8,7 @@ const FORECAST = preload("res://MainScene/simulation_forecast.gd")
 const PREVIEW = preload("res://Buildings/particle_preview.gd")
 const OVERLAY = preload("res://MainScene/placement_overlay.gd")
 const PALETTE = preload("res://MainScene/building_palette.gd")
+const PARTICLE_PICKER = preload("res://MainScene/particle_picker.gd")
 const OUTPUT_METER = preload("res://MainScene/output_meter.gd")
 const MEDALS = preload("res://MainScene/medal_display.gd")
 const STAR_MARKER = preload("res://filled_star.png")
@@ -93,6 +94,12 @@ var cost_rows: Array[Dictionary] = []
 var rotate_button: Button
 var rotate_left_button: Button
 var remove_button: Button
+var configure_button: Button
+var particle_dialog: AcceptDialog
+var particle_config: VBoxContainer
+var particle_config_picker: PARTICLE_PICKER
+var particle_config_error: Label
+var configuring_building: Node
 var restart_button: Button
 var palette: PanelContainer
 var results: AcceptDialog
@@ -298,6 +305,24 @@ func _create_hud() -> void:
   rotate_button = UI.button(actions, "↷  E", _rotate_selected)
   rotate_button.tooltip_text = "Rotate clockwise"
   remove_button = UI.button(actions, "Remove  " + UI.delete_key_label(), _remove_selected)
+  configure_button = UI.button(actions, "Configure particles…", _open_particle_config)
+  particle_dialog = AcceptDialog.new()
+  particle_dialog.ok_button_text = "Cancel"
+  UI.setup_dialog(particle_dialog, layer, "Configure particles")
+  particle_dialog.about_to_popup.connect(cancel_board_gesture)
+  var config_column := VBoxContainer.new()
+  particle_dialog.add_child(config_column)
+  var config_scroll := UI.vertical_scroll()
+  config_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+  config_column.add_child(config_scroll)
+  particle_config = VBoxContainer.new()
+  particle_config.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  config_scroll.add_child(particle_config)
+  particle_config_error = UI.label("")
+  particle_config_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+  particle_config_error.add_theme_color_override("font_color", UI.ERROR)
+  config_column.add_child(particle_config_error)
+  UI.button(config_column, "Apply", _apply_particle_config).theme_type_variation = "PrimaryButton"
   stop_button = $SimulationControls.enable_build(stop_to_build)
   hud_options = HBoxContainer.new()
   actions.add_child(hud_options)
@@ -414,6 +439,7 @@ func _add_sidebar(layer: CanvasLayer) -> void:
   scroll.add_child(rows)
   _add_medals(rows)
   palette = PALETTE.new()
+  palette.variants = level.get("inventory_variants", {})
   sidebar.add_child(palette)
   palette.kind_selected.connect(_select_inventory)
   palette.kind_dropped.connect(_drop_inventory)
@@ -610,20 +636,12 @@ func _place_building(entry: Dictionary, from_inventory: bool, level_index := -1)
     "filter": building.filter_colour = CATALOG.FILTER_COLOURS.find(entry.get("colour", "red"))
     "stray_particle":
       building.facing = entry.get("facing", CATALOG.default_facing(entry.kind))
-      building.particle_name = entry.get("particles", ["electron"])[0]
   if entry.kind != "edge_wall": building.z_index = 1
   if entry.kind == "emitter":
     building.start_on_ready = false
     building.period = float(entry.get("period", PARSER.DEFAULT_PERIOD))
     building.repeat_sequence = true
-    var sequence: Array[ENTRY] = []
-    for name in entry.get("particles", []):
-      sequence.append(PARTICLES.emission(name))
-    building.sequence = sequence
   if entry.kind == "detector":
-    var accepted: Array[String] = []
-    accepted.assign(entry.get("accepted", entry.get("particles", ["photon"])))
-    building.accepted = accepted
     var detector_id := str(entry.get("id", ""))
     if not detector_id.is_empty():
       building.set_meta("detector_id", detector_id)
@@ -638,17 +656,34 @@ func _place_building(entry: Dictionary, from_inventory: bool, level_index := -1)
       tag.size.x = CELL
       tag.z_index = 4
       building.add_child(tag)
-  add_child(building)
   if entry.kind in ["emitter", "detector"]:
-    var preview = Node2D.new()
-    preview.set_script(PREVIEW)
+    var preview := PREVIEW.new()
+    preview.name = "ParticlePreview"
     preview.z_index = 2
     preview.emitter_preview = entry.kind == "emitter"
     building.add_child(preview)
-    var names: Array[String] = []
-    names.assign(entry.get("particles", ["photon"] if entry.kind == "detector" else []))
-    preview.show_particles(names)
+  if entry.kind in CATALOG.PARTICLE_KINDS: _set_building_particles(building, entry)
+  add_child(building)
   buildings.append(building)
+
+func _set_building_particles(building: Node, entry: Dictionary) -> void:
+  var names: Array[String] = []
+  match entry.kind:
+    "stray_particle":
+      building.particle_name = entry.get("particles", ["electron"])[0]
+      return
+    "emitter":
+      names.assign(entry.get("particles", []))
+      var sequence: Array[ENTRY] = []
+      for name in names: sequence.append(PARTICLES.emission(name))
+      building.sequence = sequence
+    "detector":
+      names.assign(entry.get("particles", ["photon"]))
+      var accepted: Array[String] = []
+      accepted.assign(entry.get("accepted", names))
+      building.accepted = accepted
+  var preview: PREVIEW = building.get_node("ParticlePreview")
+  preview.show_particles(names)
 
 func _cell_position(cell: Vector2i) -> Vector2:
   return Vector2(cell.x, level.height - 1 - cell.y) * CELL
@@ -929,9 +964,12 @@ func _click_cell(cell: Vector2i, button_index: int, target: Node = null, facing 
     selected_kind = ""
     if touch: _rotate_selected(-1)
   elif button_index == MOUSE_BUTTON_LEFT:
-    var placement_facing := facing if selected_kind == "edge_wall" else CATALOG.default_facing(selected_kind)
+    var placement_facing := facing if selected_kind == "edge_wall" else ""
     if not selected_kind.is_empty() and _place_inventory_building(selected_kind, cell, placement_facing):
-      if inventory[selected_kind] == 0: selected_kind = ""
+      if level.get("inventory_variants", {}).get(selected_kind, {}).get("configurable", false):
+        selected_building = _building_at(cell)
+        selected_kind = ""
+      elif inventory[selected_kind] == 0: selected_kind = ""
     elif target != null:
       selected_building = target
       selected_kind = ""
@@ -978,7 +1016,8 @@ func _remove_selected() -> void:
   var building := selected_building
   if building.get_meta("from_inventory"):
     var kind: String = building.get_meta("kind")
-    inventory[kind] = int(inventory.get(kind, 0)) + 1
+    var key: String = building.get_meta("entry").get("inventory_key", kind)
+    inventory[key] = int(inventory.get(key, 0)) + 1
     cost -= CATALOG.COSTS[kind]
   buildings.erase(building)
   remove_child(building)
@@ -994,6 +1033,40 @@ func _select_inventory(kind: String) -> void:
   if compact_layout and not kind.is_empty() and sidebar_open: _toggle_sidebar()
   _refresh_ui()
   queue_redraw()
+
+func _can_configure_particles(building: Node) -> bool:
+  return not simulating and is_instance_valid(building) and building.get_meta("entry").get("configurable", false)
+
+func _open_particle_config() -> void:
+  if not _can_configure_particles(selected_building): return
+  configuring_building = selected_building
+  var entry: Dictionary = configuring_building.get_meta("entry")
+  if is_instance_valid(particle_config_picker):
+    particle_config.remove_child(particle_config_picker)
+    particle_config_picker.queue_free()
+  particle_config_picker = PARTICLE_PICKER.new()
+  particle_config_picker.setup_for_piece(entry.kind, PARSER.particle_settings_text(entry))
+  particle_config.add_child(particle_config_picker)
+  particle_config_error.text = ""
+  particle_dialog.title = "Configure " + CATALOG.piece_name(entry.kind).to_lower()
+  particle_dialog.popup_centered_clamped(Vector2i(420, 250), 0.88)
+
+func _apply_particle_config() -> void:
+  if not _can_configure_particles(configuring_building) or configuring_building not in buildings:
+    particle_dialog.hide()
+    return
+  var entry: Dictionary = configuring_building.get_meta("entry").duplicate(true)
+  var value: String = particle_config_picker.source_text()
+  var settings := PARSER.parse_particle_settings(entry.kind, value)
+  if settings.has("error"):
+    particle_config_error.text = settings.error
+    return
+  if value != PARSER.particle_settings_text(entry):
+    _record_undo()
+    entry.merge(settings, true)
+    configuring_building.set_meta("entry", entry)
+    _set_building_particles(configuring_building, entry)
+  particle_dialog.hide()
 
 func _refresh_ui() -> void:
   if not is_instance_valid(palette): return
@@ -1024,6 +1097,7 @@ func _update_hud_actions() -> void:
   remove_button.disabled = simulating or not has_selection or selected_building.get_meta("fixed_position")
   remove_button.visible = not compact_layout or not remove_button.disabled
   remove_button.text = "Remove" if compact_layout else "Remove  " + UI.delete_key_label()
+  configure_button.visible = _can_configure_particles(selected_building)
   stop_button.disabled = not simulating
   stop_button.visible = not compact_layout or simulating
   stop_button.text = "Build" if compact_layout else "Build  B"
@@ -1046,23 +1120,32 @@ func _output_period(key: String, combination := PackedStringArray()) -> float:
   var count := _goal_count(forecast_counts, key, combination)
   return forecast_grid_ticks / count if forecast_grid_ticks > 0.0 and count > 0 else INF
 
-func _drop_inventory(kind: String, screen_position: Vector2) -> void:
+func _drop_inventory(key: String, screen_position: Vector2) -> void:
   if not is_board_pointer(screen_position): return
   var cell := screen_to_cell(screen_position)
   if not is_cell_on_board(cell): return
+  var kind := _inventory_kind(key)
   var facing := _edge_facing(cell, _screen_to_world(screen_position)) if kind == "edge_wall" else CATALOG.default_facing(kind)
-  if not _place_inventory_building(kind, cell, facing): return
+  if not _place_inventory_building(key, cell, facing): return
   selected_building = _building_at(cell, kind, facing)
+  if _can_configure_particles(selected_building): selected_kind = ""
   if compact_layout and sidebar_open: _toggle_sidebar()
   _refresh_ui()
   queue_redraw()
 
-func _place_inventory_building(kind: String, cell: Vector2i, facing := "") -> bool:
+func _inventory_kind(key: String) -> String:
+  return level.get("inventory_variants", {}).get(key, {}).get("kind", key)
+
+func _place_inventory_building(key: String, cell: Vector2i, facing := "") -> bool:
+  var kind := _inventory_kind(key)
   if facing.is_empty(): facing = CATALOG.default_facing(kind)
-  if simulating or int(inventory.get(kind, 0)) <= 0 or not _can_place_building(cell, kind, facing): return false
+  if simulating or int(inventory.get(key, 0)) <= 0 or not _can_place_building(cell, kind, facing): return false
+  var entry: Dictionary = level.get("inventory_variants", {}).get(key, {}).duplicate(true)
+  entry.merge({"kind": kind, "x": cell.x, "y": cell.y, "facing": facing}, true)
+  if key != kind: entry.inventory_key = key
   _record_undo()
-  _place_building({"kind": kind, "x": cell.x, "y": cell.y, "facing": facing}, true)
-  inventory[kind] -= 1
+  _place_building(entry, true)
+  inventory[key] -= 1
   cost += CATALOG.COSTS[kind]
   return true
 

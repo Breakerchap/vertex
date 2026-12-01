@@ -1,0 +1,28 @@
+title: 14 - A Narrow Majority;
+order: 14;
+9 x 9;
+
+throughput_medal: {period=1.5};
+cost_medal: {100};
+star_medal: {any: period=1.5; cost: 180; no_buildings: glass};
+
+emitter: {x=0, y=1, E, [down_r, down_g, down_b], period=1.0, fixed=pr}
+
+wall: {x=0, y=0, fixed=p}
+wall: {x=2, y=2, fixed=p}
+wall: {x=2, y=8, fixed=p}
+wall: {x=3, y=2, fixed=p}
+wall: {x=3, y=8, fixed=p}
+wall: {x=4, y=8, fixed=p}
+wall: {x=4, y=2, fixed=p}
+wall: {x=5, y=2, fixed=p}
+wall: {x=5, y=8, fixed=p};
+detector: {x=8, y=8, [neutron], fixed=p}
+
+
+emitter: {x=1, y=0, N, [up_r, down_g, up_b], period=1.0, fixed=pr}
+
+
+
+
+inventory: {reflector=0, magnet=32, glass=8, filter=32};

@@ -4,6 +4,8 @@ signal kind_selected(kind: String)
 signal kind_dropped(kind: String, screen_position: Vector2)
 
 const CATALOG = preload("res://Buildings/building_catalog.gd")
+const PARTICLES = preload("res://Particles/particle_catalog.gd")
+const PARSER = preload("res://Levels/level_parser.gd")
 const UI = preload("res://MainScene/workspace_theme.gd")
 const ICONS := {
   "emitter": preload("res://Buildings/Emitter/emitter.png"),
@@ -14,6 +16,7 @@ const ICONS := {
   "stray_particle": preload("res://Particles/Electron/electron.png"),
 }
 var counts: Dictionary = {}
+var variants: Dictionary = {}
 var infinite := false
 var locked := false
 var selected := ""
@@ -56,7 +59,7 @@ func _ready() -> void:
   contents.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   scroll.add_child(contents)
   list = GridContainer.new()
-  list.columns = 1 if infinite else 2
+  list.columns = 1 if infinite or not variants.is_empty() else 2
   contents.add_child(list)
   empty = Label.new()
   empty.text = "Empty"
@@ -120,9 +123,15 @@ func refresh() -> void:
       button.gui_input.connect(_button_input.bind(kind))
       list.add_child(button)
       buttons[kind] = button
-    var kind_name := str(kind).capitalize()
+    var entry: Dictionary = variants.get(kind, {})
+    var piece_kind: String = entry.get("kind", kind)
+    var kind_name := CATALOG.piece_name(piece_kind)
     button.text = kind_name if infinite else "%s ×%d" % [kind_name, amount]
-    button.tooltip_text = kind_name if infinite else "%s · $%d each" % [kind_name, CATALOG.COSTS[kind]]
+    button.tooltip_text = kind_name if infinite else "%s · $%d each" % [kind_name, CATALOG.COSTS[piece_kind]]
+    if not entry.is_empty():
+      var detail := _variant_detail(entry)
+      button.text += "\n" + detail
+      button.tooltip_text += "\n" + detail
     button.set_pressed_no_signal(selected == kind)
     button.disabled = locked or (not infinite and amount <= 0)
 
@@ -147,6 +156,20 @@ func _input(event: InputEvent) -> void:
       if is_instance_valid(button): button.set_pressed_no_signal(selected == kind)
       get_viewport().set_input_as_handled()
 
-func _icon(kind: String) -> Texture2D:
+func _variant_detail(entry: Dictionary) -> String:
+  var names := PackedStringArray()
+  for name in entry.particles: names.append(PARTICLES.label(name))
+  if names.is_empty(): names.append(PARTICLES.label("electron"))
+  var detail := (" → " if entry.kind == "emitter" else " / ").join(names)
+  if entry.kind == "emitter": detail += " · %s ticks" % PARSER.format_period(entry.period)
+  if entry.get("configurable", false): detail = "Editable · " + detail
+  return detail
+
+func _icon(key: String) -> Texture2D:
+  var entry: Dictionary = variants.get(key, {})
+  var kind: String = entry.get("kind", key)
+  if kind == "stray_particle" and not entry.is_empty():
+    var texture := PARTICLES.texture_for(entry.particles[0])
+    if not Particle.texture_is_blank(texture): return texture
   if ICONS.has(kind): return ICONS[kind]
   return CATALOG.DEVICE.SPRITES[kind][0]

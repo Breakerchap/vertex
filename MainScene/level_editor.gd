@@ -78,6 +78,7 @@ var throughput_outputs: VBoxContainer
 var cost_medal_input: LineEdit
 var star_rules: VBoxContainer
 var inventory_fields := {}
+var inventory_pieces: VBoxContainer
 var updating := false
 var source_snapshot := ""
 var undo_stack: Array[String] = []
@@ -295,7 +296,7 @@ func _build_source_dialog() -> void:
   highlighter.number_color = Color("e6b66c")
   highlighter.symbol_color = Color("a6c8e8")
   highlighter.add_color_region("#", "", Color("8192a4"), true)
-  for word in CATALOG.SCENES.keys() + PARSER.MEDAL_BLOCKS + ["rate_medal", "star", "goal", "inventory", "no_build", "magnetic_field", "mirror", "rotation"]:
+  for word in CATALOG.SCENES.keys() + PARSER.MEDAL_BLOCKS + ["rate_medal", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror", "rotation"]:
     highlighter.add_keyword_color(word, Color("7bd9bd"))
   for word in ["x", "y", "fixed", "period", "rate", "AND", "OR"]:
     highlighter.add_keyword_color(word, Color("b5a6f1"))
@@ -373,17 +374,58 @@ func _build_settings_dialog() -> void:
   for kind in CATALOG.SCENES:
     var row := HBoxContainer.new()
     settings_column.add_child(row)
-    var label := UI.label(str(kind).capitalize())
+    var label := UI.label(CATALOG.piece_name(kind))
     label.custom_minimum_size.x = 120
     row.add_child(label)
     var count := _spin(row)
     count.min_value = 0
     inventory_fields[kind] = count
+  var preset_title := UI.label("Inventory presets")
+  UI.heading(preset_title)
+  settings_column.add_child(preset_title)
+  inventory_pieces = VBoxContainer.new()
+  inventory_pieces.add_theme_constant_override("separation", 16)
+  settings_column.add_child(inventory_pieces)
+  var preset_actions := HFlowContainer.new()
+  settings_column.add_child(preset_actions)
+  for kind in CATALOG.PARTICLE_KINDS:
+    UI.button(preset_actions, "+ " + CATALOG.piece_name(kind), _add_inventory_piece.bind(kind))
   settings_error = UI.label("")
   settings_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   settings_error.add_theme_color_override("font_color", UI.ERROR)
   settings_root.add_child(settings_error)
   UI.button(settings_root, "Apply settings", _apply_settings).theme_type_variation = "PrimaryButton"
+
+func _add_inventory_piece(kind: String, key := "") -> void:
+  var entry: Dictionary = parsed.get("inventory_variants", {}).get(key, {})
+  var row := VBoxContainer.new()
+  inventory_pieces.add_child(row)
+  var header := HFlowContainer.new()
+  row.add_child(header)
+  var label := UI.label(CATALOG.piece_name(kind))
+  UI.heading(label, 15)
+  header.add_child(label)
+  var count := _spin(header)
+  count.value = parsed.inventory.get(key, 1)
+  count.tooltip_text = "Quantity in starting inventory"
+  UI.button(header, "Remove", func() -> void:
+    inventory_pieces.remove_child(row)
+    row.queue_free()
+  )
+  var particles := PARTICLE_PICKER.new()
+  var defaults := {"detector": "photon", "stray_particle": "electron"}
+  var value: String = defaults.get(kind, "") if entry.is_empty() else PARSER.particle_settings_text(entry)
+  particles.setup_for_piece(kind, value)
+  row.add_child(particles)
+  var configurable := CheckBox.new()
+  configurable.text = "Players can change particles"
+  configurable.button_pressed = entry.get("configurable", false)
+  row.add_child(configurable)
+  var fields := {"key": key, "kind": kind, "count": count, "particles": particles, "configurable": configurable}
+  if kind == "emitter":
+    fields.period = _medal_field(row, "Emission period (ticks)", "e.g. 4")
+    fields.period.text = PARSER.format_period(entry.get("period", PARSER.DEFAULT_PERIOD))
+  row.set_meta("piece", fields)
 
 func _build_file_dialogs() -> void:
   file_dialog = FileDialog.new()
@@ -1008,6 +1050,12 @@ func _build_visual_form() -> void:
     period.tooltip_text = "Ticks between particles: 1 = every tick, 2 = every other tick, 0.5 = twice per tick."
     _visual_row("Period (ticks)", period)
     visual_fields.period = period
+  if entry.kind in CATALOG.PARTICLE_KINDS:
+    var configurable := CheckBox.new()
+    configurable.text = "Players can change particles"
+    configurable.button_pressed = entry.get("configurable", false)
+    visual_form.add_child(configurable)
+    visual_fields.configurable = configurable
   var fixed_position := CheckBox.new()
   fixed_position.text = "Lock position"
   fixed_position.button_pressed = "p" in str(entry.fixed)
@@ -1070,6 +1118,8 @@ func _apply_visual_properties() -> void:
     parts.append("[" + ", ".join(entry.particles) + "]")
   if visual_fields.has("period"):
     parts.append("period=%s" % PARSER.format_period(visual_fields.period.value))
+  if visual_fields.has("configurable") and visual_fields.configurable.button_pressed:
+    parts.append("configurable=true")
   var fixed := str(entry.fixed).replace("p", "")
   if visual_fields.fixed_position.button_pressed: fixed += "p"
   if visual_fields.has("fixed_rotation"):
@@ -1078,7 +1128,7 @@ func _apply_visual_properties() -> void:
     if visual_fields.fixed_rotation.button_pressed: fixed += flag
   if not fixed.is_empty(): parts.append("fixed=" + fixed)
   for key in entry:
-    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "particles", "accepted", "polarity", "particle_expression", "colour", "travel", "track", "open", "rotation"]:
+    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "particles", "accepted", "polarity", "particle_expression", "colour", "travel", "track", "open", "rotation", "configurable"]:
       parts.append("%s=%s" % [key, entry[key]])
   var replacement := "%s: {%s}" % [entry.kind, ", ".join(parts)]
   var keep_range := edit_range and destination != end
@@ -1445,7 +1495,29 @@ func _open_settings() -> void:
   for rule in parsed.medals.star: _add_star_rule(rule)
   for kind in inventory_fields:
     inventory_fields[kind].value = int(parsed.inventory.get(kind, 0))
+  _clear_children(inventory_pieces)
+  var variants: Dictionary = parsed.get("inventory_variants", {})
+  for key in variants: _add_inventory_piece(variants[key].kind, key)
   settings_dialog.popup_centered_clamped(Vector2i(620, 660), 0.88)
+
+func _inventory_piece_edits(variants: Dictionary, additional: PackedStringArray) -> Dictionary:
+  var replacements := {}
+  for key in variants: replacements[key] = ""
+  for row in inventory_pieces.get_children():
+    var fields: Dictionary = row.get_meta("piece")
+    var body := "%s, %d" % [fields.kind, int(fields.count.value)]
+    var value: String = fields.particles.source_text()
+    if not value.is_empty() or fields.kind == "detector": body += ", [%s]" % value
+    if fields.has("period"): body += ", period=" + fields.period.text.strip_edges()
+    if fields.configurable.button_pressed: body += ", configurable=true"
+    var piece := PARSER.parse_inventory_piece(body)
+    if piece.has("error"): return piece
+    var declaration := "inventory_piece: {%s};" % body
+    var key: String = fields.key
+    if key.is_empty(): additional.append(declaration)
+    elif piece.entry == variants[key] and piece.count == parsed.inventory[key]: replacements.erase(key)
+    else: replacements[key] = declaration
+  return {"replacements": replacements}
 
 func _apply_settings() -> void:
   settings_error.text = ""
@@ -1505,15 +1577,24 @@ func _apply_settings() -> void:
   }
   var additional := PackedStringArray()
 
+  var variants: Dictionary = parsed.get("inventory_variants", {})
+  var old_inventory: Dictionary = parsed.inventory.duplicate()
+  for key in variants: old_inventory.erase(key)
   var inventory := {}
   var inventory_parts := PackedStringArray()
   for kind in inventory_fields:
     var count := int(inventory_fields[kind].value)
-    if count == 0 and not parsed.inventory.has(kind): continue
+    if count == 0 and not old_inventory.has(kind): continue
     inventory[kind] = count
     inventory_parts.append("%s=%d" % [kind, count])
-  if inventory != parsed.inventory and not inventory_parts.is_empty():
+  if inventory != old_inventory and not inventory_parts.is_empty():
     additional.append("inventory: {" + ", ".join(inventory_parts) + "};")
+  var piece_edits := _inventory_piece_edits(variants, additional)
+  if piece_edits.has("error"):
+    settings_error.text = piece_edits.error
+    return
+  var inventory_piece_keys := variants.keys()
+  var inventory_piece_index := 0
 
   var masked: String = PARSER.mask_comments(source.text)
   var edits: Array[Dictionary] = []
@@ -1549,8 +1630,12 @@ func _apply_settings() -> void:
             declaration = declaration.left(declaration.rfind("}")).strip_edges() + ", id=" + option.id + "}"
           declarations.append(declaration + ";")
         edits.append({"span": item, "text": "\n".join(declarations)})
-    elif kind == "inventory" and inventory != parsed.inventory:
+    elif kind == "inventory" and inventory != old_inventory:
       edits.append({"span": item, "text": ""})
+    elif kind == "inventory_piece":
+      var key: String = inventory_piece_keys[inventory_piece_index]
+      inventory_piece_index += 1
+      if piece_edits.replacements.has(key): edits.append({"span": item, "text": piece_edits.replacements[key]})
     elif kind == "goal":
       edits.append({"span": item, "text": ""})
     elif kind in PARSER.MEDAL_BLOCKS or kind == "rate_medal":
@@ -1624,14 +1709,19 @@ func _level_warnings(data: Dictionary) -> PackedStringArray:
     if entry.kind == "detector": has_detector = true
     var flags := str(entry.get("fixed", ""))
     var lock_rotation := CATALOG.rotation_lock_flag(entry.kind)
-    if "p" not in flags or (entry.kind in CATALOG.ROTATABLE_KINDS and lock_rotation not in flags):
+    if "p" not in flags or (entry.kind in CATALOG.ROTATABLE_KINDS and lock_rotation not in flags) or entry.get("configurable", false):
       adjustable = true
-  if not has_particle_source and int(data.inventory.get("emitter", 0)) == 0 and int(data.inventory.get("stray_particle", 0)) == 0:
+  var variants: Dictionary = data.get("inventory_variants", {})
+  for key in data.inventory:
+    if int(data.inventory[key]) <= 0: continue
+    var kind: String = variants.get(key, {}).get("kind", key)
+    if kind in ["emitter", "stray_particle"]: has_particle_source = true
+    if kind == "detector": has_detector = true
+    adjustable = true
+  if not has_particle_source:
     warnings.append("Add an emitter or stray particle to provide particles.")
-  if not has_detector and int(data.inventory.get("detector", 0)) == 0:
+  if not has_detector:
     warnings.append("Add a detector or put one in the inventory so players can clear the level.")
-  for kind in data.inventory:
-    if int(data.inventory[kind]) > 0: adjustable = true
   if not adjustable: warnings.append("The player cannot change any building and has no inventory.")
   for rule in data.medals.star:
     if rule.hit_stars and data.stars.is_empty():

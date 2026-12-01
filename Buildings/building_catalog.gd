@@ -22,6 +22,7 @@ const COSTS := {"reflector": 15, "wall": 5, "emitter": 40, "detector": 30, "magn
 const DIRECTIONS := SimulationGrid.DIRECTIONS
 const CARDINALS := ["E", "S", "W", "N"]
 const FACING_KINDS := ["emitter", "reflector", "gate", "pusher"]
+const PARTICLE_KINDS := ["emitter", "detector", "stray_particle"]
 const ROTATABLE_KINDS := FACING_KINDS + ["magnet", "edge_wall", "filter", "stray_particle"]
 const NEGATIVE_POLARITIES := ["negative", "-", "-1", "n"]
 const VALID_POLARITIES := ["positive", "+", "+1", "1", "p"] + NEGATIVE_POLARITIES
@@ -29,6 +30,9 @@ const FILTER_COLOURS := ["red", "green", "blue"]
 
 static func default_facing(kind: String) -> String:
   return "N" if kind == "pusher" else "E"
+
+static func piece_name(kind: String) -> String:
+  return "Free particle" if kind == "stray_particle" else kind.capitalize()
 
 static func rotation_lock_flag(kind: String) -> String:
   return "c" if kind == "magnet" else "r"

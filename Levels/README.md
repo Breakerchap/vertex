@@ -19,6 +19,20 @@ Coordinates start at the bottom-left and ranges include both ends. Directions ar
 
 **Space** plays or pauses, **.** advances one tick, **B** returns to build mode, and **X** resets the level. The Tick button advances one grid tick. A grid tick contains 15 internal simulation updates. Pausing still finishes the current four-tick simulation group. **Esc** clears the current selection and resets the level editor preview if it is running.
 
+## Inventory presets
+
+In **Level settings → Inventory presets**, add emitters, detectors or free particles. Set the quantity and choose the emitter’s repeating sequence, the detector’s accepted types or the free particle’s starting type. Each preset has its own stock in the player’s inventory. You can give players several presets of the same building type.
+
+Enable **Players can change particles** on a preset or in the inspector for a piece already on the board. Players can select that piece in build mode and open **Configure particles…**. Returning a piece to the inventory restores its authored preset for the next placement.
+
+The source form places the quantity after the building type. `configurable=true` enables the player controls. Emitters also support an authored `period` in ticks.
+
+```text
+inventory_piece: {emitter, 2, [electron, photon], period=3};
+inventory_piece: {detector, 1, [photon OR positron], configurable=true};
+inventory_piece: {stray_particle, 3, [proton]};
+```
+
 ## Emitters, detectors and medals
 
 Photons, neutrinos and antineutrinos travel 1.5 tiles per grid tick. Baryons start at half a tile per grid tick. Other particles start at one tile per grid tick. An elastic collision can redistribute speed between equal-mass particles with nonzero mass. The sprite and its hitbox move together during transit. Emitters repeat their particle list and emit electrons when the list is empty. Emitters use an emission period in grid ticks: `period=1` emits every tick, `period=2` every two ticks, `period=3` every three ticks, and `period=0.5` twice per tick. Positive decimals and fractions are supported. The default is `period=4`, or one particle every four ticks. Detector output and medal thresholds also use periods: the average number of grid ticks per detected particle, including gaps between bursts. A lower period means better throughput. For example, a threshold of `period=2` means one particle every two ticks on average or faster. The visual editor takes numbers in ticks per particle. In level source use `period=…` for each output requirement to avoid ambiguity with old rates. Quark colours use `_r`, `_g` or `_b` on `up` and `down`. Use `anti_neutrino` for an antineutrino.

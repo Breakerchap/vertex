@@ -39,7 +39,7 @@ static func find_dimensions(text: String) -> RegExMatch:
 static func find_blocks(text: String) -> Array[RegExMatch]:
   var blocks := RegEx.new()
   var names: Array = CATALOG.SCENES.keys()
-  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "no_build", "magnetic_field", "mirror"])
+  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror"])
   blocks.compile("(?is)\\b(" + "|".join(names) + ")\\s*:\\s*\\{([^}]*)\\}[ \\t]*;?")
   return blocks.search_all(_without_metadata(text))
 
@@ -110,6 +110,13 @@ static func parse(source: String) -> Dictionary:
         var result := _parse_inventory(body, data.inventory)
         if result.has("error"):
           return result
+      "inventory_piece":
+        var piece := parse_inventory_piece(body)
+        if piece.has("error"): return piece
+        if not data.has("inventory_variants"): data.inventory_variants = {}
+        var key := "%s:%d" % [piece.entry.kind, data.inventory_variants.size() + 1]
+        data.inventory_variants[key] = piece.entry
+        data.inventory[key] = piece.count
       "no_build":
         var result := _parse_no_build(body, data.width, data.height)
         if result.has("error"):
@@ -338,6 +345,18 @@ static func _parse_inventory(body: String, inventory: Dictionary) -> Dictionary:
     inventory[name] = int(pair[1])
   return {}
 
+static func parse_inventory_piece(body: String) -> Dictionary:
+  var parts := body.split(",", true, 2)
+  var kind := parts[0].strip_edges().to_lower()
+  if kind not in CATALOG.PARTICLE_KINDS:
+    return {"error": "An inventory preset must be an emitter, detector or free particle."}
+  if parts.size() < 2 or not parts[1].strip_edges().is_valid_int() or int(parts[1]) <= 0:
+    return {"error": "An inventory preset needs a positive quantity."}
+  var options := parts[2] if parts.size() == 3 else ""
+  var entry := _parse_building_options(kind, options, false, true)
+  if entry.has("error"): return entry
+  return {"entry": entry, "count": int(parts[1])}
+
 static func _parse_no_build(body: String, width: int, height: int) -> Dictionary:
   var axes := {}
   for item in body.split(",", false):
@@ -514,29 +533,46 @@ static func migrate_rates(source: String) -> String:
   return updated
 
 static func parse_building(kind: String, body: String, width: int, height: int, legacy_rates := false) -> Dictionary:
+  var entry := _parse_building_options(kind, body, legacy_rates)
+  if entry.has("error"): return entry
+  if not entry.has("x") or not entry.has("y"):
+    return {"error": kind + " needs x and y coordinates."}
+  var xs := _range_values(str(entry.x))
+  var ys := _range_values(str(entry.y))
+  if xs.is_empty() or ys.is_empty():
+    return {"error": "Invalid coordinate or range for " + kind}
+  var entries: Array[Dictionary] = []
+  for x in xs:
+    for y in ys:
+      if x < 0 or y < 0 or x >= width or y >= height:
+        return {"error": "%s coordinate (%d, %d) is outside the grid." % [kind, x, y]}
+      var placed: Dictionary = entry.duplicate(true)
+      placed.x = x
+      placed.y = y
+      entries.append(placed)
+  return {"entries": entries}
+
+static func _parse_building_options(kind: String, body: String, legacy_rates: bool, inventory_piece := false) -> Dictionary:
   var entry := {"kind": kind, "facing": CATALOG.default_facing(kind), "fixed": "", "particles": []}
   var list_regex := RegEx.new()
   list_regex.compile("\\[([^]]*)\\]")
   var list_match := list_regex.search(body)
   if list_match:
-    if kind == "detector":
-      var expression := particle_expression(list_match.get_string(1))
-      if expression.has("error"):
-        return expression
-      entry.particles = expression.particles
-      entry.accepted = expression.accepted
-      entry.particle_expression = PARTICLES.current_expression(list_match.get_string(1).strip_edges())
-    else:
-      for value in list_match.get_string(1).split(",", false):
-        entry.particles.append(PARTICLES.emission_name(value.strip_edges().to_lower()))
+    var particles := parse_particle_settings(kind, list_match.get_string(1))
+    if particles.has("error"): return particles
+    entry.merge(particles, true)
     body = body.substr(0, list_match.get_start()) + body.substr(list_match.get_end())
   for part in body.split(",", false):
     var token := part.strip_edges()
     if token.is_empty():
       continue
     var pair := token.split("=", true, 1)
+    var key := pair[0].strip_edges().to_lower()
+    if inventory_piece and not (pair.size() == 2 and (key == "configurable" or (kind == "emitter" and key == "period"))):
+      return {"error": "Invalid inventory preset option: " + token}
     if pair.size() == 2:
-      var key := pair[0].strip_edges().to_lower()
+      if key in ["kind", "particles", "accepted", "particle_expression"]:
+        return {"error": "Use a bracketed particle list to set particles."}
       var value := pair[1].strip_edges().to_lower()
       entry[key] = value.to_upper() if key == "facing" else value
     elif kind == "magnet" and token in ["+", "-", "+1", "-1"]:
@@ -545,8 +581,11 @@ static func parse_building(kind: String, body: String, width: int, height: int, 
       entry.facing = token.to_upper()
   if kind == "magnet" and str(entry.get("polarity", "positive")) not in CATALOG.VALID_POLARITIES:
     return {"error": "Invalid magnetic polarity: " + str(entry.polarity)}
-  if not entry.has("x") or not entry.has("y"):
-    return {"error": kind + " needs x and y coordinates."}
+  if entry.has("configurable"):
+    if kind not in CATALOG.PARTICLE_KINDS or entry.configurable not in ["true", "false"]:
+      return {"error": "Use configurable=true or false on an emitter, detector or free particle."}
+    if entry.configurable == "true": entry.configurable = true
+    else: entry.erase("configurable")
   if entry.facing not in CATALOG.DIRECTIONS and not (kind == "stray_particle" and entry.facing == CATALOG.STRAY.AT_REST):
     return {"error": "Invalid direction: " + entry.facing}
   if entry.has("rotation"):
@@ -575,27 +614,29 @@ static func parse_building(kind: String, body: String, width: int, height: int, 
   elif entry.has("rate"):
     entry.rate = _parse_rate(str(entry.rate))
     if entry.rate <= 0.0: return {"error": "Rate must be positive."}
-  for name in entry.particles:
-    if not _valid_particle(name):
-      return {"error": "Unknown particle: " + name}
+  if kind == "stray_particle" and entry.particles.is_empty(): entry.particles.append("electron")
+  if kind == "detector" and (inventory_piece or entry.get("configurable", false)) and not entry.has("particle_expression"):
+    entry.merge(parse_particle_settings(kind, "photon"), true)
+  return entry
+
+static func parse_particle_settings(kind: String, text: String) -> Dictionary:
+  if kind == "detector":
+    var expression := particle_expression(text)
+    if expression.has("error"): return expression
+    return {"particles": expression.particles, "accepted": expression.accepted,
+      "particle_expression": PARTICLES.current_expression(text.strip_edges())}
+  var names: Array = []
+  for value in text.strip_edges().split(",", false):
+    var name := PARTICLES.emission_name(value.strip_edges().to_lower())
+    if not _valid_particle(name): return {"error": "Unknown particle: " + name}
+    names.append(name)
   if kind == "stray_particle":
-    if entry.particles.size() > 1:
-      return {"error": "A stray particle needs a single particle type."}
-    if entry.particles.is_empty(): entry.particles.append("electron")
-  var xs := _range_values(str(entry.x))
-  var ys := _range_values(str(entry.y))
-  if xs.is_empty() or ys.is_empty():
-    return {"error": "Invalid coordinate or range for " + kind}
-  var entries: Array[Dictionary] = []
-  for x in xs:
-    for y in ys:
-      if x < 0 or y < 0 or x >= width or y >= height:
-        return {"error": "%s coordinate (%d, %d) is outside the grid." % [kind, x, y]}
-      var placed: Dictionary = entry.duplicate(true)
-      placed.x = x
-      placed.y = y
-      entries.append(placed)
-  return {"entries": entries}
+    if names.size() > 1: return {"error": "A free particle needs a single particle type."}
+    if names.is_empty(): names.append("electron")
+  return {"particles": names}
+
+static func particle_settings_text(entry: Dictionary) -> String:
+  return entry.get("particle_expression", ", ".join(entry.get("particles", [])))
 
 static func _range_endpoints(value: String) -> Array[int]:
   var parts := value.split("..")

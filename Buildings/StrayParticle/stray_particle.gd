@@ -4,14 +4,26 @@ const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const AT_REST := "REST"
 const ARROW_COLOUR := Color("263d56")
 
-@export var particle_name := "electron"
+@export var particle_name := "electron":
+  set(value):
+    if particle_name == value: return
+    particle_name = value
+    if is_node_ready(): _update_preview()
 @export var facing := "E":
   set(value):
     facing = value
     queue_redraw()
 
+var preview: Particle
+
 func _ready() -> void:
-  var preview := _make_particle()
+  _update_preview()
+
+func _update_preview() -> void:
+  if is_instance_valid(preview):
+    remove_child(preview)
+    preview.queue_free()
+  preview = _make_particle()
   preview.name = "ParticlePreview"
   preview.show_behind_parent = true
   # Only the particle added directly to the simulation can move or collide.

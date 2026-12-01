@@ -1,6 +1,7 @@
 extends Node
 
 const GAME = preload("res://MainScene/level_game.tscn")
+const EDITOR = preload("res://MainScene/level_editor.tscn")
 const PARSER = preload("res://Levels/level_parser.gd")
 const SOLUTION = preload("res://Levels/level_solution.gd")
 
@@ -112,5 +113,134 @@ func _ready() -> void:
   for filename in DirAccess.get_files_at(directory):
     DirAccess.remove_absolute(directory.path_join(filename))
   DirAccess.remove_absolute(directory)
+  game.free()
+  await _check_particle_inventory()
   print("Level solution checks passed")
   get_tree().quit()
+
+func _check_particle_inventory() -> void:
+  assert(PARSER.parse_inventory_piece("emitter, 0, [photon]").has("error"))
+  assert(PARSER.parse_inventory_piece("detector, 1, [unknown_particle]").has("error"))
+  assert(PARSER.parse_inventory_piece("stray_particle, 1, [photon, electron]").has("error"))
+  var editor = EDITOR.instantiate()
+  add_child(editor)
+  var preset := "inventory_piece: {emitter, 2, [photon, muon], # Authored sequence\n  period=3/2};"
+  editor._set_source(editor.NEW_LEVEL + "inventory: {wall=1};\n" + preset + "\n" +
+    "inventory_piece: {detector, 1, [photon OR up], configurable=true};\n" +
+    "inventory_piece: {stray_particle, 1, [proton]};\n" +
+    "detector: {x=8,y=8,[photon],fixed=p};\n")
+  assert(not editor.parsed.has("error"), str(editor.parsed))
+  editor._board_click(Vector2i(8, 8), MOUSE_BUTTON_LEFT)
+  editor.visual_fields.configurable.button_pressed = true
+  await get_tree().process_frame
+  assert(editor.parsed.buildings[0].configurable)
+  editor._open_settings()
+  editor.inventory_fields.wall.value = 2
+  editor._add_inventory_piece("emitter")
+  var emitter_fields: Dictionary = editor.inventory_pieces.get_child(3).get_meta("piece")
+  emitter_fields.configurable.button_pressed = true
+  _choose_particle(emitter_fields.particles, "electron")
+  editor._add_inventory_piece("stray_particle")
+  var stray_fields: Dictionary = editor.inventory_pieces.get_child(4).get_meta("piece")
+  stray_fields.configurable.button_pressed = true
+  _choose_particle(stray_fields.particles, "positron")
+  editor._apply_settings()
+  assert(editor.settings_error.text.is_empty(), editor.settings_error.text)
+  assert(editor.source.text.contains(preset) and editor.parsed.inventory.wall == 2)
+  assert(editor.parsed.inventory_variants.size() == 5)
+  editor._start_playtest()
+  var game = editor.test_game
+  await get_tree().process_frame
+  await get_tree().process_frame
+
+  game.palette.buttons["emitter:1"].pressed.emit()
+  var preset_cell := Vector2i(1, 1)
+  game._click_cell(preset_cell, MOUSE_BUTTON_LEFT)
+  game._click_cell(preset_cell, MOUSE_BUTTON_RIGHT)
+  var preset_emitter: Node = game.selected_building
+  assert(preset_emitter.period == 1.5 and preset_emitter.sequence.size() == 2)
+  assert(preset_emitter.get_node("ParticlePreview").particle_names == ["photon", "muon"])
+  assert(not game.configure_button.visible)
+  assert(game.inventory["emitter:1"] == 1 and game.inventory["emitter:4"] == 1)
+
+  var emitter_cell := Vector2i(2, 2)
+  game.palette.buttons["emitter:4"].pressed.emit()
+  game._click_cell(emitter_cell, MOUSE_BUTTON_LEFT)
+  assert(game.configure_button.visible and game.selected_building == game._building_at(emitter_cell))
+  game.configure_button.pressed.emit()
+  _choose_particle(game.particle_config_picker, "photon")
+  game._apply_particle_config()
+  assert(game.selected_building.get_node("ParticlePreview").particle_names == ["electron", "photon"])
+  game.undo_build()
+  assert(game._building_at(emitter_cell).sequence.size() == 1)
+  game.redo_build()
+  assert(game._building_at(emitter_cell).sequence.size() == 2)
+
+  var detector_cell := Vector2i(3, 3)
+  var drop_at: Vector2 = game.get_global_transform_with_canvas() * game._cell_position(detector_cell)
+  game.palette.kind_dropped.emit("detector:2", drop_at)
+  assert(game.selected_building == game._building_at(detector_cell))
+  assert(game.selected_building.accepted.has("up_g"))
+  game._open_particle_config()
+  game.particle_config_picker.clear_button.pressed.emit()
+  game._apply_particle_config()
+  assert(game.particle_dialog.visible and not game.particle_config_error.text.is_empty())
+  _choose_particle(game.particle_config_picker, "muon")
+  game._apply_particle_config()
+  assert(game.selected_building.accepted == ["muon"])
+
+  game._click_cell(Vector2i(8, 8), MOUSE_BUTTON_RIGHT)
+  assert(game.configure_button.visible and game.remove_button.disabled)
+  game._open_particle_config()
+  _choose_particle(game.particle_config_picker, "electron")
+  game._apply_particle_config()
+  assert(game.selected_building.accepted.size() == 2 and "electron" in game.selected_building.accepted and "photon" in game.selected_building.accepted)
+
+  assert(game._place_inventory_building("stray_particle:3", Vector2i(4, 4)))
+  assert(game._building_at(Vector2i(4, 4)).particle_name == "proton")
+  var stray_cell := Vector2i(5, 5)
+  game._select_inventory("stray_particle:5")
+  game._click_cell(stray_cell, MOUSE_BUTTON_LEFT)
+  game._open_particle_config()
+  _choose_particle(game.particle_config_picker, "muon")
+  game._apply_particle_config()
+  assert(game.selected_building.particle_name == "muon")
+  assert(game.selected_building.get_node("ParticlePreview").level_particle_name() == "muon")
+
+  var store := SOLUTION.new("user://particle-inventory.level", game.level)
+  var solution: Dictionary = JSON.parse_string(JSON.stringify(store.capture(game._snapshot_build(), "Particle presets")))
+  var restored := store.restore(solution)
+  assert(not restored.has("error"), str(restored))
+  var tampered := solution.duplicate(true)
+  tampered.buildings[1].particles = "electron"
+  assert(store.restore(tampered).has("error"), "A preset piece's particles must stay locked.")
+  game.reset_level()
+  game._load_solution(restored)
+  assert(game._building_at(preset_cell).get_node("ParticlePreview").particle_names == ["photon", "muon"])
+  assert(game._building_at(emitter_cell).get_node("ParticlePreview").particle_names == ["electron", "photon"])
+  assert(game._building_at(stray_cell).particle_name == "muon")
+  assert(game._building_at(detector_cell).accepted == ["muon"])
+  game.begin_run()
+  assert(game._particles().any(func(particle: Particle) -> bool: return particle.level_particle_name() == "muon"))
+  game.stop_to_build()
+  game._click_cell(stray_cell, MOUSE_BUTTON_RIGHT)
+  game._remove_selected()
+  assert(game.inventory["stray_particle:5"] == 1 and game.inventory["stray_particle:3"] == 0)
+  get_window().size = Vector2i(390, 844)
+  await get_tree().process_frame
+  await get_tree().process_frame
+  assert(game.compact_layout)
+  game.sidebar_toggle.pressed.emit()
+  game.palette.buttons["stray_particle:5"].pressed.emit()
+  game._click_cell(stray_cell, MOUSE_BUTTON_LEFT, null, "E", true)
+  assert(not game.sidebar_open and game.configure_button.is_visible_in_tree())
+  assert(game._building_at(stray_cell).particle_name == "positron")
+  editor.free()
+
+func _choose_particle(control, name: String) -> void:
+  var picker: OptionButton = control.picker
+  for index in range(1, picker.item_count):
+    if picker.get_item_metadata(index) == name:
+      picker.item_selected.emit(index)
+      return
+  assert(false, "Missing particle option " + name)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CATALOG = preload("res://Buildings/building_catalog.gd")
+const PARSER = preload("res://Levels/level_parser.gd")
 const ROOT := "user://solutions"
 const FORMAT := "vertex-solution"
 const VERSION := 1
@@ -26,8 +27,10 @@ func capture(snapshot: Dictionary, solution_name: String) -> Dictionary:
     var piece := {"x": entry.x, "y": entry.y, "setting": _setting(entry)}
     if item.inventory_piece:
       piece.kind = entry.kind
+      if entry.has("inventory_key"): piece.inventory = entry.inventory_key
     else:
       piece.source = item.level_index
+    if entry.get("configurable", false): piece.particles = PARSER.particle_settings_text(entry)
     pieces.append(piece)
   return {"format": FORMAT, "version": VERSION, "level": fingerprint, "name": solution_name.strip_edges(), "buildings": pieces}
 
@@ -100,11 +103,22 @@ func restore(data: Dictionary) -> Dictionary:
       entry = level.buildings[source].duplicate(true)
     else:
       var kind: Variant = piece.get("kind")
-      if not kind is String or not CATALOG.COSTS.has(kind) or int(inventory.get(kind, 0)) <= 0:
+      var key: Variant = piece.get("inventory", kind)
+      if not kind is String or not CATALOG.COSTS.has(kind) or not key is String or int(inventory.get(key, 0)) <= 0:
         return {"error": "The solution uses a piece that is unavailable in this level."}
-      entry = {"kind": kind, "facing": CATALOG.default_facing(kind)}
-      inventory[kind] -= 1
+      entry = level.get("inventory_variants", {}).get(key, {}).duplicate(true)
+      if entry.get("kind", key) != kind:
+        return {"error": "The solution uses a piece that is unavailable in this level."}
+      if entry.is_empty(): entry = {"kind": kind, "facing": CATALOG.default_facing(kind)}
+      if key != kind: entry.inventory_key = key
+      inventory[key] -= 1
       cost += CATALOG.COSTS[kind]
+    if piece.has("particles"):
+      if not entry.get("configurable", false) or not piece.particles is String:
+        return {"error": "The solution changes a locked particle setting."}
+      var settings := PARSER.parse_particle_settings(entry.kind, piece.particles)
+      if settings.has("error"): return settings
+      entry.merge(settings, true)
     var fixed: String = entry.get("fixed", "")
     var moved := source < 0 or cell != Vector2i(int(entry.x), int(entry.y))
     var changed: bool = setting != _setting(entry)
