@@ -14,8 +14,10 @@ detector: {x=4,y=1,[photon OR positron],id=b,fixed=p};
 """
 
 func _ready() -> void:
+  get_window().size = Vector2i(1280, 720)
+  await get_tree().process_frame
   _check_game()
-  _check_editor()
+  await _check_editor()
   print("Detector objective checks passed")
   get_tree().quit()
 
@@ -61,8 +63,10 @@ func _check_editor() -> void:
   var editor = EDITOR.instantiate()
   add_child(editor)
   editor._set_source(SOURCE.replace("[electron AND photon]@a OR", "a OR"))
-  editor._select_at(Vector2i(4, 0))
+  editor._board_click(Vector2i(4, 0), MOUSE_BUTTON_LEFT)
   var accepted: Control = editor.visual_fields.particles
+  assert(accepted.is_visible_in_tree(), "Clicking a detector must show its accepted particles in the inspector.")
+  assert(not editor.palette.visible and editor.game.editor_tool_panel == editor.inspector_panel)
   assert(accepted.buttons.is_empty() and not accepted.picker.disabled)
   _choose_particle(accepted.picker, "gluon")
   assert(accepted.source_text().ends_with(" OR gluon"))
@@ -92,6 +96,16 @@ func _check_editor() -> void:
   editor._select_at(Vector2i(4, 1))
   editor._delete_selected()
   assert(editor.parsed.clear_ids == ["a"] and editor.parsed.clear_targets.a.target == "[electron AND positron]@a")
+
+  get_window().size = Vector2i(390, 844)
+  await get_tree().process_frame
+  await get_tree().process_frame
+  editor._board_click(Vector2i(4, 0), MOUSE_BUTTON_LEFT)
+  assert(editor.inspect_button.is_visible_in_tree() and not editor.inspector_panel.visible)
+  editor.inspect_button.pressed.emit()
+  assert(editor.visual_fields.particles.is_visible_in_tree() and not editor.palette.visible)
+  editor.tools_button.pressed.emit()
+  assert(editor.palette.visible and not editor.inspector_panel.visible)
   editor.free()
 
 func _choose_particle(picker: OptionButton, particle: String) -> void:

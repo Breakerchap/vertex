@@ -22,6 +22,7 @@ var playtest_button: Button
 var done_button: Button
 var menu_button: Button
 var tools_button: Button
+var inspect_button: Button
 var compact_layout := false
 var menu_open := false
 var tools_open := false
@@ -218,6 +219,8 @@ func _build_workspace() -> void:
   menu_button.toggle_mode = true
   tools_button = UI.button(quick_bar, "Tools", _toggle_editor_tools)
   tools_button.toggle_mode = true
+  inspect_button = UI.button(quick_bar, "Inspect", _toggle_editor_inspector)
+  inspect_button.toggle_mode = true
   done_button = UI.button(quick_bar, "Done", _select_move_tool)
   playtest_button = UI.button(bar, "Playtest", _start_playtest)
   playtest_button.theme_type_variation = "PrimaryButton"
@@ -484,11 +487,14 @@ func _position_tool_panels() -> void:
 func _refresh_tool_panels() -> void:
   var editing := not is_instance_valid(test_game)
   var show_panel := editing and (not compact_layout or tools_open)
-  inspector_panel.hide()
-  palette.visible = show_panel
+  var has_selection := selected_block >= 0
+  inspector_panel.visible = show_panel and has_selection
+  palette.visible = show_panel and not has_selection
   tools_button.visible = compact_layout
-  tools_button.set_pressed_no_signal(tools_open)
-  game.editor_tool_panel = palette
+  tools_button.set_pressed_no_signal(tools_open and not has_selection)
+  inspect_button.visible = compact_layout and has_selection
+  inspect_button.set_pressed_no_signal(tools_open and has_selection)
+  game.editor_tool_panel = inspector_panel if has_selection else palette
   _refresh_dock_status()
 
 func _refresh_dock_status() -> void:
@@ -506,6 +512,11 @@ func _toggle_editor_tools() -> void:
   var open := not tools_open or selected_block >= 0
   _select_move_tool()
   tools_open = open
+  if tools_open: menu_open = false
+  _layout_workspace()
+
+func _toggle_editor_inspector() -> void:
+  tools_open = not tools_open
   if tools_open: menu_open = false
   _layout_workspace()
 
