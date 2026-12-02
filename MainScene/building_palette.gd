@@ -126,9 +126,15 @@ func refresh() -> void:
     var entry: Dictionary = variants.get(kind, {})
     var piece_kind: String = entry.get("kind", kind)
     var kind_name := CATALOG.piece_name(piece_kind)
+    var particle_variant := piece_kind == "stray_particle" and not infinite
+    if particle_variant:
+      var names: Array = entry.get("particles", [])
+      kind_name = PARTICLES.label(names[0] if not names.is_empty() else "electron")
     button.text = kind_name if infinite else "%s ×%d" % [kind_name, amount]
     button.tooltip_text = kind_name if infinite else "%s · $%d each" % [kind_name, CATALOG.COSTS[piece_kind]]
-    if not entry.is_empty():
+    if particle_variant and entry.get("configurable", false):
+      button.tooltip_text += "\nEditable"
+    elif not entry.is_empty() and not particle_variant:
       var detail := _variant_detail(entry)
       button.text += "\n" + detail
       button.tooltip_text += "\n" + detail

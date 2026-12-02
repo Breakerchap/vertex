@@ -62,7 +62,7 @@ const TYPES := {
   "delta_plus": [Particle.Flavour.DELTA_PLUS, false, Particle.ColourCharge.NONE, ""],
 }
 
-const SYMBOLS := {"pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
+const SYMBOLS := {"z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
   "w_plus": "W⁺ boson", "w_minus": "W⁻ boson"}
 
 const QUARK_FAMILIES := ["up", "down"]
