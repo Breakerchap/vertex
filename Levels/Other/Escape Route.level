@@ -1,0 +1,53 @@
+title: 14 - Escape Route;
+9 x 9;
+
+throughput_medal: {period=2.0};
+cost_medal: {30};
+star_medal: {any: period=2.0; any@d1: period=12.0; any@d2: period=12.0; any@d3: period=12.0; any@d4: period=12.0};
+
+emitter: {x=0, y=7, E, [electron, positron], period=4.0, fixed=pr}
+
+wall: {x=0, y=8, fixed=p}
+
+detector: {x=8, y=2, [photon], fixed=p, id=d1};
+detector: {x=0, y=2, [photon], fixed=p, id=d2};
+detector: {x=2, y=0, [photon], fixed=p, id=d3};
+
+emitter: {x=5, y=0, N, [electron, positron], period=4.0, fixed=pr}
+
+wall: {x=1, y=8, fixed=p};
+wall: {x=2, y=8, fixed=p};
+wall: {x=3, y=8, fixed=p};
+wall: {x=4, y=8, fixed=p};
+wall: {x=5, y=8, fixed=p};
+
+wall: {x=7, y=8, fixed=p};
+wall: {x=8, y=8, fixed=p};
+wall: {x=8, y=7, fixed=p};
+wall: {x=8, y=6, fixed=p};
+wall: {x=8, y=5, fixed=p};
+wall: {x=8, y=4, fixed=p};
+wall: {x=8, y=3, fixed=p};
+
+wall: {x=8, y=1, fixed=p};
+wall: {x=8, y=0, fixed=p};
+wall: {x=7, y=0, fixed=p};
+wall: {x=6, y=0, fixed=p};
+wall: {x=3, y=0, fixed=p};
+
+wall: {x=0, y=0, fixed=p};
+wall: {x=1, y=0, fixed=p};
+wall: {x=0, y=1, fixed=p};
+wall: {x=0, y=3, fixed=p};
+wall: {x=0, y=5, fixed=p};
+wall: {x=0, y=4, fixed=p};
+wall: {x=0, y=6, fixed=p};
+
+wall: {x=4, y=0, fixed=p};
+detector: {x=6, y=8, [photon], fixed=p, id=d4};
+no_build: {x=1..7, y=7};
+no_build: {x=5, y=1..6};
+inventory: {magnet=6, glass=8, edge_wall=16};
+inventory_piece: {stray_particle, 2, [z_boson]};
+inventory_piece: {stray_particle, 2, [w_plus]};
+clear: {d1 AND d2};
