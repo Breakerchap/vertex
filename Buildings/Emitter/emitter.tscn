@@ -17,4 +17,5 @@ texture = ExtResource("2_dw3pc")
 [node name="Area2D" type="Area2D" parent="." unique_id=696262046]
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D" unique_id=1474260249]
+scale = Vector2(0.9, 0.9)
 shape = SubResource("RectangleShape2D_6ixai")

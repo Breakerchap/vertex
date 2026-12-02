@@ -1,0 +1,38 @@
+12 x 11;
+
+throughput_medal: {period=1.0};
+cost_medal: {30};
+star_medal: {any@d1: period=3; any@d2: period=3; any@d3: period=3; any@d4: period=3; any@d5: period=3; any@d6: period=3};
+
+emitter: {x=0, y=6, E, [electron], period=1.2, fixed=pr}
+emitter: {x=9, y=4, W, [positron], period=3.0, fixed=pr}
+emitter: {x=1, y=8, E, [positron], period=6.0, fixed=pr}
+
+emitter: {x=2, y=2, N, [up_g], period=3.0, fixed=pr}
+emitter: {x=9, y=6, W, [up_r], period=3.0, fixed=pr}
+emitter: {x=8, y=5, N, [up_b], period=3.0, fixed=pr}
+emitter: {x=10, y=0, N, [up_r], period=3.0, fixed=pr}
+
+emitter: {x=5, y=5, S, [down_b], period=1.5, fixed=pr}
+emitter: {x=11, y=9, S, [down_g], period=1.5, fixed=pr}
+
+detector: {x=11, y=4, [photon], fixed=p, id=d1}
+detector: {x=0, y=8, [photon], fixed=p, id=d2}
+detector: {x=11, y=10, [neutron], fixed=p, id=d3}
+detector: {x=2, y=0, [proton], fixed=p, id=d4}
+detector: {x=7, y=1, [pion_zero], fixed=p, id=d5}
+detector: {x=5, y=0, [electron], fixed=p, id=d6}
+
+clear: {d1 AND d2 AND d3 AND d4 AND d5 AND d6};
+
+no_build: {x=3, y=0..1};
+no_build: {x=8..9, y=4};
+no_build: {x=5, y=4..5};
+no_build: {x=2, y=2..3};
+no_build: {x=0..1, y=6};
+no_build: {x=11, y=8..9};
+no_build: {x=1..2, y=8};
+no_build: {x=8, y=5};
+no_build: {x=8..9, y=6};
+
+inventory: {magnet=32, reflector=24, glass=16, filter=16, holder=8, pusher=8};

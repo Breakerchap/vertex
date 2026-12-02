@@ -1,0 +1,18 @@
+title: 02 - Colour Theory;
+order: 2
+7 x 7;
+
+throughput_medal: {period=12};
+cost_medal: {15};
+star_medal: {any: period=8};
+
+emitter: {x=1, y=0, N, [up_r, up_g], period=8, fixed=pr}
+
+magnet: {x=1, y=3, +, fixed=pc}
+
+detector: {x=6, y=3, [up_r], fixed=p, id=d1}
+detector: {x=1, y=6, [up_g], fixed=p, id=d2}
+
+clear: {d1 AND d2};
+
+inventory: {filter=1};

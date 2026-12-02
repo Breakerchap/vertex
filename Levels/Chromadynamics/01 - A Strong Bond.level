@@ -1,0 +1,14 @@
+title: 01 - A Strong Bond;
+order: 1
+8 x 7;
+
+throughput_medal: {period=8};
+cost_medal: {20};
+star_medal: {any: period=4};
+
+emitter: {x=0, y=3, E, [up_r], period=4, fixed=pr}
+emitter: {x=3, y=0, E, [up_g], period=4, fixed=pr}
+
+detector: {x=7, y=6, [pion_plus], fixed=p}
+
+inventory: {magnet=3};
