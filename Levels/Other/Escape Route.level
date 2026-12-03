@@ -3,7 +3,7 @@ title: 14 - Escape Route;
 
 throughput_medal: {period=2.0};
 cost_medal: {30};
-star_medal: {any: period=2.0; any@d1: period=12.0; any@d2: period=12.0; any@d3: period=12.0; any@d4: period=12.0};
+star_medal: {any: period=2.0; any@d1: period=24.0; any@d2: period=24.0; any@d3: period=24.0; any@d4: period=124.0};
 
 emitter: {x=0, y=7, E, [electron, positron], period=4.0, fixed=pr}
 
@@ -47,7 +47,8 @@ wall: {x=4, y=0, fixed=p};
 detector: {x=6, y=8, [photon], fixed=p, id=d4};
 no_build: {x=1..7, y=7};
 no_build: {x=5, y=1..6};
-inventory: {magnet=6, glass=8, edge_wall=16};
+
 inventory_piece: {stray_particle, 2, [z_boson]};
 inventory_piece: {stray_particle, 2, [w_plus]};
 clear: {d1 AND d2};
+inventory: {magnet=24, glass=8, edge_wall=16, holder=8, pusher=16};

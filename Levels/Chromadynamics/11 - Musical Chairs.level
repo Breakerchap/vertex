@@ -3,7 +3,7 @@ order: 11;
 3 x 8;
 
 throughput_medal: {period=1.0};
-cost_medal: {30};
+cost_medal: {45};
 star_medal: {any: period=1.0; cost: 120; no_buildings: glass,holder};
 
 emitter: {x=1, y=0, N, [down_r, up_b], period=3.0, fixed=pr}
@@ -11,7 +11,8 @@ emitter: {x=0, y=0, N, [up_g, down_r], period=3.0, fixed=pr}
 emitter: {x=2, y=0, N, [up_b, up_g], period=3.0, fixed=pr}
 
 
-detector: {x=0, y=7, [up_b], fixed=p}
-detector: {x=1, y=7, [up_g], fixed=p}
-detector: {x=2, y=7, [down_r], fixed=p}
+detector: {x=0, y=7, [up_b], fixed=p, id=d1};
+detector: {x=1, y=7, [up_g], fixed=p, id=d2};
+detector: {x=2, y=7, [down_r], fixed=p, id=d3};
 inventory: {magnet=32, glass=16, filter=16, holder=16, pusher=16};
+clear: {d1 AND d2 AND d3};
