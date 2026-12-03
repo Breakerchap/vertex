@@ -1,7 +1,7 @@
 12 x 11;
 
 throughput_medal: {period=1.0};
-cost_medal: {30};
+cost_medal: {200};
 star_medal: {any@d1: period=3; any@d2: period=3; any@d3: period=3; any@d4: period=3; any@d5: period=3; any@d6: period=3};
 
 emitter: {x=0, y=6, E, [electron], period=1.2, fixed=pr}
