@@ -107,6 +107,6 @@ func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary
 
   if best_t == INF:
     return {}
-  var reflect_back := particle.flavour == Particle.Flavour.Z_BOSON and best_normal == Vector2.DOWN
+  # Z bosons reflect wherever an ordinary particle would be destroyed.
   return {"fraction": best_t, "normal": (tangent * best_normal.x + normal * best_normal.y).normalized(),
-    "reflective": reflect_back, "allow_z_reflection": false}
+    "reflective": particle.flavour == Particle.Flavour.Z_BOSON, "allow_z_reflection": false}

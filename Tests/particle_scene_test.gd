@@ -52,9 +52,9 @@ func _run() -> void:
   var product := PARTICLES.instantiate(Particle.Flavour.ELECTRON)
   sim._launch_product(product, Vector2(1000, 0), Vector2.RIGHT * product.speed)
   for particle in [emitted, product]:
-    _check(particle.mass == 7.0 and particle.speed == 2.25 and particle.size == 0.42 and particle.charge == -3, "Spawned particles should retain all scene settings.")
+    _check(particle.mass == 7.0 and particle.speed == 0.5 and particle.size == 0.42 and particle.charge == -3, "Spawned particles should retain scene settings while respecting the mass-based speed cap.")
   emitted.mass = 8.0
-  emitted.speed = 3.0
+  emitted.speed = 0.25
   emitted.size = 0.6
   emitted.charge = -4
   var forecast := FORECAST.new(sim, [])

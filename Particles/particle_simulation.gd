@@ -156,7 +156,8 @@ func _apply_w_fields(particles: Array[Particle], time: float) -> void:
   if centers.is_empty(): return
 
   for particle in particles:
-    if is_instance_valid(particle.held_by) or is_instance_valid(particle.trapped_by) or particle.glass_wait > EPSILON:
+    # W fields affect particles, but never the gluon tip or trail.
+    if particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.held_by) or is_instance_valid(particle.trapped_by) or particle.glass_wait > EPSILON:
       continue
     var at := particle.motion_position()
     var nearby: Array = field_buckets.get(Vector2i((at / radius).floor()), [])
@@ -175,7 +176,11 @@ func _apply_w_fields(particles: Array[Particle], time: float) -> void:
     var was_free := particle.free_flight
     var in_magnet := not particle.magnetic_exit.is_zero_approx()
     var flight_cell := particle.flight_cell if was_free else particle.global_position
-    particle.speed = velocity.length()
+    # A massless particle can bend, but cannot be slowed or accelerated.
+    if particle.mass == 0.0 and velocity.is_zero_approx():
+      velocity = particle.travel_vector().normalized()
+      if velocity.is_zero_approx(): velocity = acceleration.normalized()
+    particle.speed = particle.limited_speed(velocity.length())
     _redirect_particle(particle, at, velocity)
     # A force changes momentum, not which side of a shared magnetic edge
     # the particle occupies. Preserve its current magnet when converting
@@ -426,10 +431,12 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
           or obstacle.is_queued_for_deletion()): continue
       var candidate: Dictionary
       if obstacle is BOSON:
-        if particle.is_w_boson(): continue
         candidate = obstacle.sweep_trail(particle, from, motion)
       elif not hits_buildings:
-        continue
+        # Neutrinos ignore buildings except detectors which accept them.
+        if particle.flavour != Particle.Flavour.NEUTRINO or motion.is_zero_approx() or not obstacle.has_method("accepts") or not obstacle.accepts(particle):
+          continue
+        candidate = obstacle.sweep(from, motion, particle.world_collision_radius())
       elif obstacle.has_method("sweep_for"):
         candidate = obstacle.sweep_for(particle, from, motion)
       else:
@@ -552,7 +559,7 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
   match device:
     "glass":
       if particle.passes_glass() and particle.speed > EPSILON:
-        particle.glass_wait = 1.0 / particle.speed
+        particle.glass_wait = 1.0
     "holder":
       if not is_instance_valid(tile.held_particle) or tile.held_particle.is_queued_for_deletion():
         tile.held_particle = particle
@@ -651,15 +658,10 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       continue
 
     var lighter := a if a.mass < b.mass else b
-    var heavier := b if lighter == a else a
-    var at: Vector2 = contact.at_a if heavier == a else contact.at_b
-    var velocity := _combined_momentum(a, b, contact) / _momentum_mass(heavier)
+    # The surviving particle keeps its complete precomputed motion and
+    # building state, including any later building impact in this tick.
     _consume(lighter)
-    _redirect_particle(heavier, at, velocity)
-    heavier.speed = velocity.length()
     redirected[lighter] = contact.time
-    redirected[heavier] = contact.time
-    terminal_hits.erase(heavier)
     particle_event.emit("absorption", contact.at)
   for contact in push_contacts:
     if redirected.get(contact.a, -1.0) == contact.time:
@@ -847,17 +849,22 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
     var exchange := (2.0 * relative.dot(normal) / (mass_a + mass_b)) * normal
     velocity_a -= exchange * mass_b
     velocity_b += exchange * mass_a
-    a.speed = velocity_a.length()
-    b.speed = velocity_b.length()
+    # Retain elastic directions and permitted slower speeds, but cap
+    # the magnitude. Massless particles always leave a bounce at light speed.
+    if a.mass == 0.0 and velocity_a.is_zero_approx(): velocity_a = normal
+    if b.mass == 0.0 and velocity_b.is_zero_approx(): velocity_b = -normal
+    a.speed = a.limited_speed(velocity_a.length())
+    b.speed = b.limited_speed(velocity_b.length())
     _redirect_particle(a, contact.at_a, velocity_a)
     _redirect_particle(b, contact.at_b, velocity_b)
   _keep_separating(a, b)
   particle_event.emit("reflection", contact.at)
 
 func _reflect_from_z_contact(particle: Particle, at: Vector2, velocity: Vector2, normal: Vector2) -> void:
-  # Z contacts reflect each particle at its existing speed. A holder still anchors its particle.
-  if is_instance_valid(particle.held_by): return
+  # Z contacts reflect both particles at their existing speeds and release
+  # either from a holder. A stationary captive departs along the normal.
   var heading := normal if velocity.is_zero_approx() else velocity.bounce(normal)
+  if particle.speed <= EPSILON: particle.speed = particle.limited_speed(INF)
   _redirect_reflection(particle, at, heading)
   # The reflection can send the particle back toward its last blocker.
   particle.source_building = null
@@ -908,11 +915,20 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
     return true
 
   if other.is_pion() and (not neutrino.isAnti or other.flavour == Particle.Flavour.PION_ZERO):
-    _bounce(a, b, contact)
-    redirected[a] = contact.time
-    redirected[b] = contact.time
-    terminal_hits.erase(a)
-    terminal_hits.erase(b)
+    # Pions do not recoil: only the neutrino changes trajectory.
+    var at: Vector2 = contact.at_a if neutrino == a else contact.at_b
+    var velocity: Vector2 = contact.velocity_a if neutrino == a else contact.velocity_b
+    var separation: Vector2 = contact.get("separation", contact.at_a - contact.at_b)
+    var normal := separation.normalized() * (1.0 if neutrino == a else -1.0)
+    if normal.is_zero_approx(): normal = -velocity.normalized()
+    if normal.is_zero_approx(): normal = Vector2.RIGHT
+    var heading := normal if velocity.is_zero_approx() else velocity.bounce(normal)
+    neutrino.speed = neutrino.limited_speed(1.5)
+    _redirect_particle(neutrino, at, heading)
+    _keep_separating(neutrino, other)
+    redirected[neutrino] = contact.time
+    terminal_hits.erase(neutrino)
+    particle_event.emit("reflection", contact.at)
     return true
 
   var flavour := other.flavour
@@ -932,6 +948,8 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
         var quark_flavour := Particle.Flavour.DOWN if was_positive else Particle.Flavour.UP
         for original in other.constituents:
           constituents.append(Vector2i(quark_flavour, original.y))
+      Particle.Flavour.PROTON: flavour = Particle.Flavour.DELTA_PLUS
+      Particle.Flavour.NEUTRON: flavour = Particle.Flavour.DELTA_MINUS
       _: return false
   else:
     match flavour:
@@ -1005,7 +1023,17 @@ func _pair_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Part
   var axis := _reaction_axis(contact)
   _consume(a)
   _consume(b)
-  _launch_pair(PARTICLES.instantiate(flavour, anti), PARTICLES.instantiate(flavour, anti), at, momentum, axis)
+  # These three annihilation reactions emit opposite rays perpendicular
+  # to the combined incoming momentum (relative axis for zero momentum).
+  var forward := axis if momentum.is_zero_approx() else momentum.normalized()
+  if forward.is_zero_approx(): forward = Vector2.RIGHT
+  var sideways := forward.orthogonal()
+  var first := PARTICLES.instantiate(flavour, anti)
+  var second := PARTICLES.instantiate(flavour, anti)
+  var centre := SimulationGrid.center(at)
+  _launch_product(first, centre, sideways * first.speed)
+  _launch_product(second, centre, -sideways * second.speed)
+  _keep_separating(first, second)
   particle_event.emit("annihilation", at)
 
 func _launch_pair(first: Particle, second: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
@@ -1051,7 +1079,7 @@ func _consume(particle: Particle) -> void:
 func _launch_product(product: Particle, at: Vector2, velocity: Vector2) -> void:
   product.free_flight = not at.is_equal_approx(SimulationGrid.center(at)) or not _is_grid_heading(velocity)
   product.direction = velocity
-  product.speed = velocity.length()
+  product.speed = product.limited_speed(velocity.length())
   product.position = to_local(at)
   add_child(product)
 
