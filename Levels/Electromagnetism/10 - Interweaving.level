@@ -1,5 +1,5 @@
-title: 08 - Interweaving;
-order: 8;
+title: 10 - Interweaving;
+order: 10;
 9 x 9;
 
 throughput_medal: {period=1.0};

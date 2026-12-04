@@ -1,5 +1,5 @@
-title: 10 - Split Decision;
-order: 10;
+title: 12 - Split Decision;
+order: 12;
 10 x 9;
 
 clear: {a AND b AND c};
