@@ -1,0 +1,19 @@
+title: 02 - A Lighter Touch;
+order: 2;
+9 x 7;
+
+throughput_medal: {period=2};
+cost_medal: {40};
+star_medal: {any: period=2.0; cost: 80};
+
+emitter: {x=8, y=2, W, [anti_neutrino], period=2.0, fixed=pr};
+emitter: {x=8, y=3, NW, [muon], period=4.0, fixed=pr};
+emitter: {x=0, y=3, NE, [anti_muon], period=4.0, fixed=pr};
+
+wall: {x=4, y=0, fixed=p};
+
+detector: {x=8, y=0, [electron], fixed=p, id=d1};
+detector: {x=0, y=0, [positron], fixed=p, id=d2};
+
+inventory: {magnet=16, pusher=12};
+clear: {d1 AND d2};

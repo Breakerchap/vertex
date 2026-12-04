@@ -138,9 +138,8 @@ func restore(data: Dictionary) -> Dictionary:
     entry.x = cell.x
     entry.y = cell.y
     entries.append({"entry": entry, "inventory_piece": source < 0, "level_index": source})
-  for index in range(level.buildings.size()):
-    if "p" in level.buildings[index].get("fixed", "") and not sources.has(index):
-      return {"error": "The solution is missing a fixed starting piece."}
+  if sources.size() != level.buildings.size():
+    return {"error": "The solution is missing a starting piece."}
   return {"entries": entries, "inventory": inventory, "cost": cost}
 
 static func _index_in_range(value: Variant, limit: int) -> bool:

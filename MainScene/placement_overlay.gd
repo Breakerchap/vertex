@@ -50,11 +50,12 @@ func _draw() -> void:
       var facing := str(CATALOG.DIRECTIONS[building.orientation]) if kind == "edge_wall" else "E"
       var rectangle := _outline(kind, building.position, facing)
       draw_rect(rectangle, colour, false, 3.0)
-      if building == game.selected_building:
+      var key := CATALOG.occupancy_key(kind, building.get_meta("cell"), str(building.get_meta("entry").facing))
+      if building == game.selected_building or (game.editor_preview and key in game.editor_selected_keys):
         draw_rect(rectangle.grow(2.0), Color.WHITE, false, 2.0)
 
     var hover: Vector2i = game.area_pointer_cell()
-    if game.area_selection_enabled:
+    if game.area_selection_enabled or game.multi_area_selecting:
       var selection: Rect2i = game._area_selection(hover)
       if selection.has_area():
         var rect: Rect2 = game._area_rect(selection)

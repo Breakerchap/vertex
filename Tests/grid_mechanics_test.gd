@@ -44,6 +44,13 @@ func _particle(name: String, cell: Vector2, direction := Vector2.RIGHT, pace := 
 func _at(particle: Particle, cell: Vector2) -> bool:
   return particle.motion_position().is_equal_approx(cell * CELL)
 
+func _momentum(particles: Array[Particle]) -> Vector2:
+  var total := Vector2.ZERO
+  for particle in particles:
+    var weight := particle.mass if particle.mass > 0.0 else 1.0
+    total += weight * particle.speed * particle.direction.normalized()
+  return total
+
 func _movement_and_hitboxes() -> void:
   _new_board()
   var slow := _particle("electron", Vector2.ZERO, Vector2(1, 0.9), 0.5)
@@ -234,7 +241,7 @@ func _reactions() -> void:
     var same_colour := _particle("up_r", Vector2.UP, Vector2.DOWN)
     sim.step_simulation()
     _check(same_colour.is_queued_for_deletion() and not products[0].is_queued_for_deletion(), "A pion should destroy a lighter quark of an already-used colour.")
-    _particle("down_b", Vector2.UP, Vector2.DOWN)
+    _particle("down_b", Vector2.DOWN, Vector2.UP)
     sim.step_simulation()
     products = sim._particles()
     _check(products.size() == 1 and products[0].level_particle_name() == baryon_names[ups], "A third colour should complete the baryon.")
@@ -273,7 +280,7 @@ func _mass_and_split() -> void:
   a = _particle("proton", Vector2.RIGHT, Vector2.LEFT)
   b = _particle("electron", Vector2.LEFT)
   sim.step_simulation(2.0)
-  _check(b.is_queued_for_deletion() and _at(a, Vector2.ZERO) and a.direction == Vector2.LEFT, "The lighter particle should be absorbed while the heavier particle continues on course.")
+  _check(b.is_queued_for_deletion() and _momentum([a]).is_equal_approx(Vector2.LEFT), "The survivor should carry the combined momentum after absorption.")
   for name in ["electron", "positron"]:
     _new_board()
     a = _particle(name, Vector2.LEFT)
@@ -291,6 +298,7 @@ func _mass_and_split() -> void:
   for particle in sim._particles(): names.append(particle.level_particle_name())
   names.sort()
   _check(photon.is_queued_for_deletion() and names == ["down_g", "up_b"], "A photon should be consumed while restoring the original quark flavours and colours.")
+  _check(_momentum(sim._particles()).is_equal_approx(Vector2.DOWN * 1.5), "The split quarks should carry the photon's momentum into the stationary pion.")
 
   _new_board()
   var holder = _device("holder", Vector2.ZERO)
@@ -338,15 +346,15 @@ func _muons_and_mass_speeds() -> void:
   ]
   for reaction in reactions:
     _new_board()
-    _particle(reaction[0], Vector2.LEFT)
-    _particle(reaction[1], Vector2.RIGHT, Vector2.LEFT)
+    var first := _particle(reaction[0], Vector2.LEFT)
+    var second := _particle(reaction[1], Vector2.RIGHT, Vector2.LEFT)
+    var incoming := _momentum([first, second])
     sim.step_simulation()
     var names: Array[String] = []
     for particle in sim._particles():
       names.append(particle.level_particle_name())
-      var defaults := PARTICLES.instantiate(particle.flavour, particle.isAnti, particle.colour)
-      _check(particle.speed == defaults.speed, "Reaction products should use their scene speed.")
-      defaults.free()
+      _check(particle.speed > 0.0, "Each muon reaction product should be moving.")
+    _check(_momentum(sim._particles()).is_equal_approx(incoming), "Muon reaction products should carry the combined incoming momentum.")
     names.sort()
     _check(names == reaction[2], "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
     sim.step_simulation(0.1)
@@ -387,37 +395,52 @@ func _neutrino_reactions() -> void:
       neutrino = _particle(name, Vector2.LEFT)
       var pion := _particle(target, Vector2.RIGHT, Vector2.LEFT)
       sim.step_simulation()
-      _check(sim._particles().size() == 2 and neutrino.direction == Vector2.LEFT and _at(pion, Vector2.ZERO) and pion.direction == Vector2.LEFT, "%s should bounce without redirecting %s." % [name, target])
+      _check(sim._particles().size() == 2 and neutrino.direction == Vector2.LEFT and pion.direction == Vector2.RIGHT
+        and _momentum(sim._particles()).is_equal_approx(Vector2.LEFT * 1.5), "%s and %s should bounce and share the recoil." % [name, target])
 
-func _perpendicular_products() -> void:
+func _pair_products() -> void:
   for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
-    _new_board()
-    _particle(reaction[0], Vector2.LEFT)
-    _particle(reaction[1], Vector2.UP, Vector2.DOWN)
-    sim.step_simulation()
-    var products := sim._particles()
-    _check(products.size() == 2 and products.all(func(p: Particle) -> bool: return p.level_particle_name() == reaction[2]), "The perpendicular reaction should make two %s particles." % reaction[2])
-    if products.size() == 2:
-      _check(products[0].direction == -products[1].direction and is_zero_approx(products[0].direction.dot(Vector2.ONE)), "Products should travel perpendicular to the combined momentum.")
+    for head_on in [false, true]:
+      _new_board()
+      var first := _particle(reaction[0], Vector2.LEFT)
+      var second := _particle(reaction[1], Vector2.RIGHT if head_on else Vector2.UP, Vector2.LEFT if head_on else Vector2.DOWN)
+      var incoming := _momentum([first, second])
+      sim.step_simulation()
+      var products := sim._particles()
+      _check(products.size() == 2 and products.all(func(p: Particle) -> bool: return p.level_particle_name() == reaction[2] and p.speed > 0.0), "The reaction should make two moving %s particles." % reaction[2])
+      _check(_momentum(products).is_equal_approx(incoming), "The pair should carry the combined incoming momentum.")
+      if products.size() == 2 and head_on:
+        _check(products[0].direction == -products[1].direction and is_zero_approx(products[0].direction.x), "Head-on reactions should fire perpendicular to the collision axis.")
 
   _new_board()
   var a := _particle("neutrino", Vector2.ZERO)
   var b := _particle("neutrino", Vector2.ZERO, Vector2.ONE)
   var diagonal := Vector2.ONE.normalized()
-  var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 1.5, "velocity_b": diagonal * 1.5}
-  sim._perpendicular_reaction(a, b, contact, Particle.Flavour.NEUTRINO, true)
+  var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 0.75, "velocity_b": diagonal * 0.5}
+  sim._pair_reaction(a, b, contact, Particle.Flavour.NEUTRINO, true)
   var products := sim._particles()
-  var heading := (Vector2.RIGHT + diagonal).orthogonal().normalized()
-  var holder_cell := Vector2(0.0, signf(heading.y))
+  _check(_momentum(products).is_equal_approx(Vector2.RIGHT * 0.75 + diagonal * 0.5), "Off-grid products should conserve momentum without rounding to the grid.")
+  var heading := products[0].direction
+  var holder_cell := Vector2.UP
   var holder = _device("holder", holder_cell)
   var forecast := FORECAST.new(sim, [holder])
   sim.step_simulation(0.2)
   forecast.shadow.step_simulation(0.2)
-  _check(_at(products[0], heading * 0.3) and _at(products[1], -heading * 0.3), "Perpendicular trajectories between grid headings should retain their angle and speed.")
+  _check(_at(products[0], heading * 0.3) and _at(products[1], products[1].direction * 0.3), "Off-grid products should retain their angle and speed.")
   _check(_at(forecast.shadow._particles()[0], heading * 0.3), "Forecasts should preserve off-grid trajectories.")
   sim.step_simulation(0.3)
   _check(products[0].held_by == holder and _at(products[0], holder_cell), "Holders should catch a particle crossing on an off-grid trajectory.")
   forecast.dispose()
+
+  _new_board()
+  a = _particle("electron", Vector2.ZERO)
+  b = _particle("positron", Vector2.ZERO)
+  contact.velocity_a = Vector2.RIGHT * 6.0
+  contact.velocity_b = Vector2.LEFT
+  sim._pair_reaction(a, b, contact, Particle.Flavour.PHOTON)
+  products = sim._particles()
+  _check(_momentum(products).is_equal_approx(Vector2.RIGHT * 5.0) and products[0].direction.y * products[1].direction.y < 0.0,
+    "Even a fast collision should create two distinct photon trajectories with the correct total momentum.")
 
 func _reflectors_and_neutrino_holders() -> void:
   for name in ["neutrino", "anti_neutrino"]:
@@ -510,6 +533,16 @@ func _muon_reaction_directions() -> void:
   for product in sim._particles(): second.append(product.direction)
   _check(first != second, "Product headings should change when incoming momentum changes even with the same relative velocity.")
 
+  _new_board()
+  a = _particle("muon", Vector2.ZERO)
+  b = _particle("anti_muon", Vector2.ZERO)
+  contact.velocity_a = Vector2.LEFT * 0.5
+  contact.velocity_b = Vector2.LEFT * 2.5
+  sim._muon_reaction(a, b, contact)
+  var photons := sim._particles()
+  _check(_momentum(photons).is_equal_approx(Vector2.LEFT * 6.0) and photons.all(func(p: Particle) -> bool: return p.speed > 0.0),
+    "The photon burst must preserve momentum even when its drift would cancel one outgoing velocity.")
+
 func _z_boson_bounces() -> void:
   for kind in ["wall", "edge_wall", "gate", "glass", "filter", "detector", "emitter"]:
     _new_board()
@@ -519,14 +552,21 @@ func _z_boson_bounces() -> void:
     var z := _particle("z_boson", Vector2.LEFT * 2.0)
     sim.step_simulation(4.5)
     _check(sim._particles() == [z] and z.direction == Vector2.LEFT, "A Z boson should bounce off a blocking " + kind + ".")
-  for side in [Vector2.UP, Vector2.DOWN, Vector2.RIGHT]:
+  for side in [Vector2.UP, Vector2.DOWN, Vector2.RIGHT, Vector2.LEFT]:
     _new_board()
     _device("reflector", Vector2.ZERO, {"orientation": 2})
     var z := _particle("z_boson", side * 2.0, -side)
     sim.step_simulation(4.5)
     var reflected: bool = not z.is_queued_for_deletion() and z.direction == side
-    _check(reflected if side == Vector2.RIGHT else z.is_queued_for_deletion(),
-      "A Z boson should only bounce off the shiny side of a rotated reflector.")
+    _check(reflected if side.x != 0.0 else z.is_queued_for_deletion(),
+      "A Z boson should reflect from both faces of a rotated mirror.")
+  _new_board()
+  _device("reflector", Vector2.ZERO, {"orientation": 1})
+  var angled_z := _particle("z_boson", Vector2.DOWN * 2.0, Vector2.UP)
+  sim.step_simulation(3.0)
+  _check(not angled_z.is_queued_for_deletion() and angled_z.direction == Vector2.LEFT
+    and angled_z.motion_position().distance_to(Vector2.LEFT * CELL) < 0.05,
+    "A diagonal mirror should send a Z boson back along a centred lane from its rear face.")
   for kind in ["wall", "edge_wall"]:
     _new_board()
     var emitter := _device("emitter", Vector2.ZERO, {"start_on_ready": false}) as ParticleEmitter
@@ -560,12 +600,25 @@ func _z_boson_bounces() -> void:
   sim.step_simulation(3.0)
   _check(_at(z, Vector2.RIGHT) and not gate.gate_open, "A Z boson should pass through an open gate.")
 
-  for name in ["proton", "photon", "neutrino", "z_boson"]:
+  for name in ["electron", "proton", "photon", "neutrino", "z_boson"]:
     _new_board()
     z = _particle("z_boson", Vector2.RIGHT, Vector2.LEFT)
     var incoming := _particle(name, Vector2.LEFT)
+    var incoming_speed := incoming.speed
     sim.step_simulation(2.0)
-    _check(sim._particles().size() == 2 and z.direction == Vector2.RIGHT and incoming.direction == Vector2.LEFT and z.speed == 1.0, "A Z boson and %s should bounce off each other while the Z boson keeps its speed." % name)
+    _check(sim._particles().size() == 2 and z.direction == Vector2.RIGHT and incoming.direction == Vector2.LEFT
+      and is_equal_approx(z.speed, 1.0) and is_equal_approx(incoming.speed, incoming_speed),
+      "A Z boson and %s should both reflect and keep their speeds." % name)
+
+  _new_board()
+  var holder := _device("holder", Vector2.ZERO)
+  z = _particle("z_boson", Vector2.LEFT)
+  sim.step_simulation(2.0)
+  _check(z.held_by == holder and _at(z, Vector2.ZERO), "A holder should catch a Z boson.")
+  var incoming := _particle("electron", Vector2.RIGHT, Vector2.LEFT)
+  sim.step_simulation(2.0)
+  _check(z.held_by == holder and _at(z, Vector2.ZERO) and incoming.direction == Vector2.RIGHT,
+    "A held Z boson should reflect an incoming particle and stay in the holder.")
 
 func _adjacent_magnet_boundary() -> void:
   for name in ["w_plus", "w_minus"]:
@@ -653,7 +706,7 @@ func _w_boson_fields() -> void:
     for neutrino_name in ["neutrino", "anti_neutrino"]:
       _new_board()
       _particle(name, Vector2.ZERO)
-      _particle(neutrino_name, Vector2.RIGHT, Vector2.LEFT)
+      var neutrino := _particle(neutrino_name, Vector2.RIGHT, Vector2.LEFT)
       sim.step_simulation()
       var products := sim._particles()
       var flipped := "w_minus" if name == "w_plus" else "w_plus"
@@ -661,8 +714,8 @@ func _w_boson_fields() -> void:
       _check(products.size() == 1 and products[0].level_particle_name() == expected,
         "%s should convert %s to %s." % [neutrino_name, name, expected])
       if products.size() == 1:
-        _check(products[0].direction == Vector2.RIGHT and is_equal_approx(products[0].speed, 1.0) and _at(products[0], Vector2.RIGHT),
-          "A converted W should keep its direction and speed and continue through the tick.")
+        _check(products[0].direction == Vector2.RIGHT and is_equal_approx(products[0].speed, 1.0 - neutrino.speed / 5.0),
+          "A converted W should carry the incoming momentum of both particles after field acceleration.")
 
 func _gluon_buildings() -> void:
   for kind in ["wall", "edge_wall", "detector", "emitter"]:
@@ -933,7 +986,7 @@ func _run() -> void:
   _elastic_bounce()
   _muons_and_mass_speeds()
   _neutrino_reactions()
-  _perpendicular_products()
+  _pair_products()
   _reflectors_and_neutrino_holders()
   _muon_reaction_directions()
   _z_boson_bounces()

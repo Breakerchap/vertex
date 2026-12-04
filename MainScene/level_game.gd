@@ -27,10 +27,14 @@ const FORECAST_REFRESH_STEPS := 16.0
 signal editor_cell_clicked(cell: Vector2i, button: int, target: Node, facing: String, touch: bool)
 signal editor_cell_dragged(from_cell: Vector2i, to_cell: Vector2i)
 signal editor_area_selected(area: Rect2i)
+signal editor_multi_area_selected(area: Rect2i, toggle: bool)
 signal exit_playtest_requested
 var drag_cell := Vector2i(-1, -1)
 var drag_start := Vector2.ZERO
 var area_selection_enabled := false
+var multi_area_selecting := false
+var multi_area_toggle := false
+var editor_selected_keys: Array[Vector3i] = []
 var area_origin := Vector2i(-1, -1)
 var camera_pan := Vector2.ZERO
 var camera_scale := 1.0
@@ -499,7 +503,7 @@ func _add_medals(rows: VBoxContainer) -> void:
     if not rule.no_buildings.is_empty():
       var names := PackedStringArray()
       for kind in rule.no_buildings: names.append(kind.capitalize())
-      var omitted := UI.label("No %s" % ", ".join(names))
+      var omitted := UI.label("No player-placed %s" % ", ".join(names))
       omitted.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
       conditions.add_child(omitted)
     if rule.hit_stars:
@@ -808,6 +812,7 @@ func _notification(what: int) -> void:
 
 func cancel_board_gesture() -> void:
   area_origin = Vector2i(-1, -1)
+  multi_area_selecting = false
   drag_cell = Vector2i(-1, -1)
   pan_button = MOUSE_BUTTON_NONE
   mouse_panning = false
@@ -870,6 +875,10 @@ func _handle_board_input(event: InputEvent) -> void:
       MOUSE_BUTTON_LEFT:
         if area_selection_enabled and not simulating:
           _start_area_selection(event.position)
+        elif editor_preview and (event.shift_pressed or event.ctrl_pressed) and not simulating:
+          multi_area_selecting = true
+          multi_area_toggle = event.ctrl_pressed
+          _start_area_selection(event.position)
         else:
           _press_board(event.position, MOUSE_BUTTON_LEFT, true)
       _: return
@@ -897,7 +906,10 @@ func _start_area_selection(at: Vector2) -> void:
 func _finish_area_selection(at: Vector2) -> void:
   var area := _area_selection(screen_to_cell(at))
   area_origin = Vector2i(-1, -1)
-  if area_selection_enabled and not simulating: editor_area_selected.emit(area)
+  if multi_area_selecting:
+    multi_area_selecting = false
+    if not simulating: editor_multi_area_selected.emit(area, multi_area_toggle)
+  elif area_selection_enabled and not simulating: editor_area_selected.emit(area)
 
 func area_pointer_cell() -> Vector2i:
   return _mouse_cell() if touches.is_empty() else screen_to_cell(touches.values()[0])
@@ -1009,16 +1021,17 @@ func _rotate_selected(turn: int = 1) -> void:
   _refresh_ui()
   queue_redraw()
 
+func _can_remove_selected() -> bool:
+  return not simulating and is_instance_valid(selected_building) and selected_building.get_meta("from_inventory")
+
 func _remove_selected() -> void:
-  if simulating or not is_instance_valid(selected_building) or selected_building.get_meta("fixed_position"):
-    return
+  if not _can_remove_selected(): return
   _record_undo()
   var building := selected_building
-  if building.get_meta("from_inventory"):
-    var kind: String = building.get_meta("kind")
-    var key: String = building.get_meta("entry").get("inventory_key", kind)
-    inventory[key] = int(inventory.get(key, 0)) + 1
-    cost -= CATALOG.COSTS[kind]
+  var kind: String = building.get_meta("kind")
+  var key: String = building.get_meta("entry").get("inventory_key", kind)
+  inventory[key] = int(inventory.get(key, 0)) + 1
+  cost -= CATALOG.COSTS[kind]
   buildings.erase(building)
   remove_child(building)
   building.queue_free()
@@ -1094,7 +1107,7 @@ func _update_hud_actions() -> void:
   rotate_button.tooltip_text = action if not action.is_empty() else "Rotate clockwise"
   rotate_button.disabled = simulating or not can_rotate
   rotate_button.visible = not compact_layout or not rotate_button.disabled
-  remove_button.disabled = simulating or not has_selection or selected_building.get_meta("fixed_position")
+  remove_button.disabled = not _can_remove_selected()
   remove_button.visible = not compact_layout or not remove_button.disabled
   remove_button.text = "Remove" if compact_layout else "Remove  " + UI.delete_key_label()
   configure_button.visible = _can_configure_particles(selected_building)
@@ -1266,7 +1279,8 @@ func _meets_build_conditions(rule: Dictionary) -> bool:
   if rule.hit_stars and (level.stars.is_empty() or star_hits.size() < level.stars.size()): return false
   if not rule.no_buildings.is_empty():
     for building in buildings:
-      if building.get_meta("kind") in rule.no_buildings: return false
+      if building.get_meta("from_inventory") and building.get_meta("kind") in rule.no_buildings:
+        return false
   return true
 
 func _process(_delta: float) -> void:

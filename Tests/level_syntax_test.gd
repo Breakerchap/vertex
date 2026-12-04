@@ -296,7 +296,7 @@ func _run_steps(game: Node2D, amount: float) -> void:
       if child is Particle and child.is_queued_for_deletion(): child.free()
 
 func _check_map_stars() -> void:
-  var source := "5 x 2; rate_medal: {2}; cost_medal: {20}; star_medal: {hit_stars: true; no_buildings: mirror, magnet; cost: 20}; star: {x=1,y=0}; star: {x=3,y=0}; emitter: {x=0,y=0,E,[photon]}; detector: {x=2,y=0,[photon]}; inventory: {mirror=1};"
+  var source := "5 x 2; rate_medal: {2}; cost_medal: {20}; star_medal: {hit_stars: true; no_buildings: mirror, magnet; cost: 20}; star: {x=1,y=0}; star: {x=3,y=0}; emitter: {x=0,y=0,E,[photon]}; detector: {x=2,y=0,[photon]}; reflector: {x=1,y=1}; inventory: {mirror=1};"
   var parsed := PARSER.parse(source)
   assert(parsed.medals.star[0].no_buildings == ["reflector", "magnet"])
   assert(PARSER.parse(source + " star: {x=1,y=0};").has("error"))
@@ -316,13 +316,13 @@ func _check_map_stars() -> void:
   assert(game._place_inventory_building("reflector", Vector2i(0, 1)))
   game.begin_run()
   _run_steps(game, 3)
-  assert(game.star_hits.size() == 2 and game.earned_medals == ["cost"], "An excluded building blocks only the Star medal.")
+  assert(game.star_hits.size() == 2 and game.earned_medals == ["cost"], "An excluded building added from inventory blocks only the Star medal.")
   game.stop_to_build()
   game.selected_building = game._building_at(Vector2i(0, 1))
   game._remove_selected()
   game.begin_run()
   _run_steps(game, 3)
-  assert(game.star_hits.size() == 2 and game.earned_medals == ["cost", "star"])
+  assert(game.star_hits.size() == 2 and game.earned_medals == ["cost", "star"], "An excluded starting building does not block the Star medal.")
   game.free()
 
 func _check_pusher_stars() -> void:

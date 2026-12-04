@@ -1,0 +1,18 @@
+title: 12 - More Than the Sum;
+order: 12;
+14 x 12;
+
+throughput_medal: {period=1.5};
+cost_medal: {240};
+star_medal: {any: period=0.8};
+
+emitter: {x=6, y=5, W, [electron], period=2.0, fixed=pr}
+emitter: {x=7, y=5, E, [anti_neutrino], period=4.0, fixed=pr}
+
+
+detector: {x=13, y=11, [photon], fixed=p};
+detector: {x=0, y=11, [photon], fixed=p};
+detector: {x=0, y=0, [photon], fixed=p};
+detector: {x=13, y=0, [photon], fixed=p};
+
+inventory: {reflector=50, magnet=100, glass=50, holder=25, pusher=50};

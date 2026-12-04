@@ -25,6 +25,7 @@ func _ready() -> void:
       assert(not PARSER.parse(FileAccess.get_file_as_string(entry.path)).has("error"), entry.path)
   _check_detector_objectives(editor)
   _check_emitter_period(editor)
+  _check_multi_selection(editor)
   var original := "# preserve this 99 x 99 comment\ntitle: A 15 x 15 dream;\n5 x 5;\ngoal: {[(electron OR up) AND up_r]: 1/s, 2/s, 3/s};\nwall: {x=+0..+1, y=0, fixed=p};\nmagnet: {x=2,y=2,-,fixed=rp};\ninventory: {mirror=2};\n"
   editor._set_source(original)
   editor._set_source("Not a valid level")
@@ -156,7 +157,7 @@ func _ready() -> void:
   assert(editor.source.text == saved)
   assert(editor._is_bundled_level(ProjectSettings.globalize_path("res://Levels/Electromagnetism/01 - First Contact.level")))
   editor._open_source()
-  editor._set_source("5 x 5; goal: {photon: 1, 2, 3};")
+  editor._set_source("title: Photon / Electron;\n5 x 5; goal: {photon: 1, 2, 3};")
   history_key.keycode = KEY_S
   editor.source_dialog.push_input(history_key)
   assert(FileAccess.get_file_as_string(target) == editor.source.text, "The platform save shortcut must work from the source editor.")
@@ -166,6 +167,7 @@ func _ready() -> void:
     editor.source_dialog.push_input(history_key)
     assert(editor.file_dialog.visible and not editor.source_dialog.visible)
     assert(editor.file_dialog.current_dir == target.get_base_dir())
+    assert(editor.file_dialog.current_file == "Photon _ Electron.level", "Save As should suggest a safe filename from the level title.")
     editor.file_dialog.hide()
     editor.file_dialog.canceled.emit()
     await get_tree().process_frame
@@ -173,8 +175,19 @@ func _ready() -> void:
   editor.source_dialog.hide()
   DirAccess.remove_absolute(target)
   editor._set_source("5 x 5; goal: {photon: 1/step, 2/step, 3/step};")
+  editor._place_editor_kind("magnet", Vector2i(0, 0))
+  assert(editor.selected_building.get_meta("entry").fixed == "pc", "New magnets should lock polarity as well as position.")
+  editor._start_playtest()
+  var locked_magnet: Node = editor.test_game._building_at(Vector2i(0, 0))
+  assert(locked_magnet.get_meta("fixed_position") and locked_magnet.get_meta("fixed_rotation"), "Default locks must apply in playtests.")
+  editor._end_playtest()
+  editor._set_source("5 x 5; goal: {photon: 1/step, 2/step, 3/step};")
   editor._place_editor_kind("holder", Vector2i(1, 1))
+  assert(editor.selected_building.get_meta("entry").fixed == "p", "New buildings should have locked positions.")
+  assert(editor.visual_fields.fixed_position.button_pressed)
   editor._place_editor_kind("edge_wall", Vector2i(1, 1), "N")
+  assert(editor.selected_building.get_meta("entry").fixed == "pr", "New rotatable buildings should also have locked rotation.")
+  assert(editor.visual_fields.fixed_rotation.button_pressed)
   assert(editor.game._building_at(Vector2i(1, 2), "edge_wall", "S") == editor.selected_building)
   editor._copy_selected()
   assert(not editor._paste_building(Vector2i(1, 1)), "Paste should reject occupied edges.")
@@ -191,7 +204,11 @@ func _ready() -> void:
   editor._place_editor_kind("emitter", Vector2i(3, 2))
   assert(editor.visual_fields.particles.tokens.is_empty(), "A new emitter should have no particles in its configured sequence.")
   assert(editor.selected_building.get_child(-1).particle_names.is_empty(), "A new emitter should have an empty preview.")
+  editor.visual_fields.fixed_rotation.button_pressed = false
+  await get_tree().process_frame
   editor._place_editor_kind("reflector", Vector2i(4, 2))
+  editor.visual_fields.fixed_rotation.button_pressed = false
+  await get_tree().process_frame
   editor.visual_fields.rotation.select(editor.visual_fields.rotation.get_item_index(8))
   editor.visual_fields.rotation.item_selected.emit(editor.visual_fields.rotation.selected)
   await get_tree().process_frame
@@ -241,6 +258,30 @@ func _ready() -> void:
   editor.free()
   print("Level editor checks passed")
   get_tree().quit()
+
+func _check_multi_selection(editor) -> void:
+  editor._set_source("5 x 5; goal: {photon: 1/step, 2/step, 3/step};\nwall: {x=0..1,y=0,fixed=p};\nmagnet: {x=2,y=0,fixed=pc};\nwall: {x=4,y=0,fixed=p};")
+  editor._select_buildings_in_area(Rect2i(0, 0, 3, 1))
+  assert(editor.game.editor_selected_keys.size() == 3, "Area selection should include each building in a range.")
+  editor._select_buildings_in_area(Rect2i(1, 0, 1, 1), true)
+  assert(editor.game.editor_selected_keys.size() == 2, "Control selection should toggle buildings off.")
+  editor._select_buildings_in_area(Rect2i(1, 0, 1, 1), true)
+  editor._edit_selection("position", false)
+  assert(editor.game.editor_selected_keys.size() == 3)
+  for building in editor.game.buildings:
+    if building.get_meta("cell").x < 3:
+      assert(not building.get_meta("fixed_position"), "Batch configuration should update every selected building.")
+  editor._edit_selection("property", false, Vector2i.ZERO, "facing", "N")
+  assert(editor.game.editor_selected_keys.size() == 3)
+  assert(editor.game._building_at(Vector2i(2, 0)).get_meta("entry").facing == "N")
+  var before: String = editor.source.text
+  editor._edit_selection("move", false, Vector2i(2, 0))
+  assert(editor.source.text == before, "A collision should reject the entire group move.")
+  editor._edit_selection("move", false, Vector2i(0, 1))
+  assert(editor.game.editor_selected_keys.size() == 3)
+  assert(editor.game._building_at(Vector2i(0, 1)) != null and editor.game._building_at(Vector2i(2, 1)) != null)
+  editor._undo_editor()
+  assert(editor.game._building_at(Vector2i(0, 0)) != null, "A group move should undo in one step.")
 
 func _check_detector_objectives(editor) -> void:
   editor._set_source("5 x 5; rate_medal: {1/step}; cost_medal: {30}; star_medal: {any: 2/step}; detector: {x=0,y=0..1,[photon]};")

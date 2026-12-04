@@ -1,0 +1,27 @@
+title: 11 - Cardinal Sins;
+11 x 15;
+
+throughput_medal: {period=1.0};
+cost_medal: {90};
+star_medal: {any@d1: period=1.0};
+
+
+
+
+
+
+detector: {x=0, y=7, [photon], fixed=p, id=d1};
+
+
+detector: {x=10, y=7, [photon], fixed=p, id=d2};
+
+emitter: {x=4, y=6, SW, [electron, positron], period=4.0, fixed=pr}
+emitter: {x=6, y=6, SE, [electron, positron], period=4.0, fixed=pr}
+emitter: {x=6, y=8, NE, [electron, positron], period=4.0, fixed=pr}
+emitter: {x=4, y=8, NW, [electron, positron], period=4.0, fixed=pr}
+
+detector: {x=5, y=0, [photon], fixed=p, id=d3};
+detector: {x=5, y=14, [photon], fixed=p, id=d4};
+
+clear: {d1 AND d2 AND d3 AND d4};
+inventory: {magnet=60, glass=10, pusher=10};

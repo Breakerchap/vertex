@@ -20,7 +20,7 @@ func _ready() -> void:
   if not Engine.is_editor_hint():
     add_to_group("particle_blockers")
 
-## Only the flat front strip reflects uncharged particles.
+## The flat strip reflects neutral particles, with Z bosons able to use both faces.
 func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary:
   var neutral := particle.charge == 0
   var tangent := global_transform.x.normalized()
@@ -31,15 +31,18 @@ func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary
   var relative := from - global_position
   var start := Vector2(relative.dot(tangent), relative.dot(normal))
   var move := Vector2(motion.dot(tangent), motion.dot(normal))
+  var from_front := move.y > EPSILON and start.y <= FACE_EPSILON
+  var from_back := particle.flavour == Particle.Flavour.Z_BOSON and move.y < -EPSILON and start.y >= -FACE_EPSILON
   # Reflect the particle centre at the finite strip on the tile centre line.
   # Resolve this approach before the expanded body: large or slow particles
   # can overlap the body or a rounded corner before reaching the strip.
-  if neutral and move.y > EPSILON and start.y <= FACE_EPSILON:
-    var front_t := -start.y / move.y
-    var front_x := start.x + move.x * front_t
-    if absf(front_x) <= half_width + FACE_EPSILON:
-      if start.y + move.y < -FACE_EPSILON: return {}
-      return {"fraction": clampf(front_t, 0.0, 1.0), "normal": -normal,
+  if neutral and (from_front or from_back):
+    var strip_time := -start.y / move.y
+    var strip_x := start.x + move.x * strip_time
+    if absf(strip_x) <= half_width + FACE_EPSILON:
+      var approach := signf(move.y)
+      if (start.y + move.y) * approach < -FACE_EPSILON: return {}
+      return {"fraction": clampf(strip_time, 0.0, 1.0), "normal": -normal * approach,
         "reflective": true, "allow_z_reflection": false}
 
   var best_t := INF
@@ -104,5 +107,6 @@ func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary
 
   if best_t == INF:
     return {}
+  var reflect_back := particle.flavour == Particle.Flavour.Z_BOSON and best_normal == Vector2.DOWN
   return {"fraction": best_t, "normal": (tangent * best_normal.x + normal * best_normal.y).normalized(),
-    "reflective": false, "allow_z_reflection": false}
+    "reflective": reflect_back, "allow_z_reflection": false}

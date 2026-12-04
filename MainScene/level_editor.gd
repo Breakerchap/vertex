@@ -140,6 +140,7 @@ func _build_workspace() -> void:
   game.editor_cell_clicked.connect(_board_click)
   game.editor_cell_dragged.connect(_move_block)
   game.editor_area_selected.connect(_edit_build_area)
+  game.editor_multi_area_selected.connect(_select_buildings_in_area)
 
   var hud := CanvasLayer.new()
   add_child(hud)
@@ -207,6 +208,7 @@ func _build_workspace() -> void:
   star_tool_button.tooltip_text = "Click a cell to place or remove a star. Esc exits the tool."
   palette = PALETTE.new()
   palette.infinite = true
+  palette.tooltip_text = "Shift-click or Shift-drag to add buildings to the selection. Ctrl-click or Ctrl-drag toggles them."
   hud.add_child(palette)
   palette.set_anchors_preset(Control.PRESET_TOP_LEFT)
   game.external_palette = palette
@@ -750,6 +752,10 @@ func _board_click(cell: Vector2i, button: int, target: Node = null, facing := "E
   if target != null:
     palette.selected = ""
     palette.refresh()
+    var target_entry: Dictionary = target.get_meta("entry")
+    var target_key := CATALOG.occupancy_key(target_entry.kind, target.get_meta("cell"), target_entry.facing)
+    if game.editor_selected_keys.size() > 1 and target_key in game.editor_selected_keys:
+      return
     _select_building(target)
     if touch: _rotate_block(-1)
     return
@@ -765,6 +771,7 @@ func _select_building(building: Node) -> void:
 
 func _select_block(index: int, cell: Vector2i = Vector2i(-1, -1)) -> void:
   edit_range = false
+  game.editor_selected_keys.clear()
   selected_block = index
   selected_cell = cell
   selected_building = null
@@ -778,6 +785,107 @@ func _select_block(index: int, cell: Vector2i = Vector2i(-1, -1)) -> void:
   _build_visual_form()
   if index < 0: _clear_property_form()
 
+func _select_buildings_in_area(area: Rect2i, toggle := false) -> void:
+  if not area.has_area(): return
+  var keys: Array[Vector3i] = game.editor_selected_keys.duplicate()
+  if keys.is_empty() and is_instance_valid(selected_building):
+    var current: Dictionary = selected_building.get_meta("entry")
+    keys.append(CATALOG.occupancy_key(current.kind, selected_cell, current.facing))
+  for building in game.buildings:
+    if not is_instance_valid(building) or not area.has_point(building.get_meta("cell")): continue
+    var entry: Dictionary = building.get_meta("entry")
+    var key := CATALOG.occupancy_key(entry.kind, building.get_meta("cell"), entry.facing)
+    if key in keys:
+      if toggle: keys.erase(key)
+    else:
+      keys.append(key)
+  _select_keys(keys)
+
+func _select_keys(keys: Array[Vector3i]) -> void:
+  if keys.is_empty():
+    _select_block(-1)
+    return
+  for index in range(blocks.size()):
+    for entry in blocks[index].entries:
+      var cell := Vector2i(entry.x, entry.y)
+      if CATALOG.occupancy_key(entry.kind, cell, entry.facing) == keys[0]:
+        _select_block(index, cell)
+        game.editor_selected_keys = keys.duplicate()
+        if keys.size() > 1:
+          inspector_heading.text = "%d buildings selected" % keys.size()
+          _build_visual_form()
+        game._refresh_placement_overlay()
+        return
+
+func _set_declaration_property(declaration: String, name: String, value: String) -> String:
+  var regex := RegEx.new()
+  regex.compile("(?i),\\s*" + name + "\\s*=\\s*[^,}\\s]+")
+  var found := regex.search(PARSER.mask_comments(declaration))
+  if found != null:
+    declaration = declaration.left(found.get_start()) + declaration.substr(found.get_end())
+  if not value.is_empty():
+    var end := PARSER.mask_comments(declaration).rfind("}")
+    declaration = declaration.left(end) + ", " + name + "=" + value + declaration.substr(end)
+  return declaration
+
+func _edit_selection(action: String, enabled := false, offset := Vector2i.ZERO, property := "", value := "") -> void:
+  var keys: Array[Vector3i] = game.editor_selected_keys.duplicate()
+  if keys.size() < 2: return
+  var updated := source.text
+  var next_keys: Array[Vector3i] = []
+  var deleted_detectors := PackedStringArray()
+  for index in range(blocks.size() - 1, -1, -1):
+    var block: Dictionary = blocks[index]
+    var declarations := PackedStringArray()
+    var changed := false
+    for entry in block.entries:
+      var cell := Vector2i(entry.x, entry.y)
+      var key := CATALOG.occupancy_key(entry.kind, cell, entry.facing)
+      var declaration := _single_declaration(block.text, cell)
+      if key in keys:
+        changed = true
+        if action == "delete":
+          if entry.has("id"): deleted_detectors.append(entry.id)
+          continue
+        if action == "move":
+          cell += offset
+          if not game.is_cell_on_board(cell):
+            status.text = "The selected buildings must stay on the board."
+            return
+          declaration = _single_declaration(declaration, cell)
+        elif action in ["position", "rotation"]:
+          var flag := "p" if action == "position" else CATALOG.rotation_lock_flag(entry.kind)
+          if action == "position" or entry.kind in CATALOG.ROTATABLE_KINDS:
+            var fixed := str(entry.fixed).replace(flag, "")
+            if enabled: fixed += flag
+            declaration = _set_declaration_property(declaration, "fixed", fixed)
+        elif action == "particles" and entry.kind in CATALOG.PARTICLE_KINDS:
+          declaration = _set_declaration_property(declaration, "configurable", "true" if enabled else "")
+        elif action == "property":
+          if property == "particles":
+            if entry.kind in CATALOG.PARTICLE_KINDS:
+              var list_pattern := RegEx.new()
+              list_pattern.compile("\\[[^]]*\\]")
+              var found := list_pattern.search(PARSER.mask_comments(declaration))
+              if found != null:
+                declaration = declaration.left(found.get_start()) + declaration.substr(found.get_end())
+              var end := PARSER.mask_comments(declaration).rfind("}")
+              declaration = declaration.left(end) + ", [" + value + "]" + declaration.substr(end)
+          else:
+            declaration = _set_declaration_property(declaration, property, value)
+        var next_facing: String = value.to_upper() if action == "property" and property == "facing" else entry.facing
+        next_keys.append(CATALOG.occupancy_key(entry.kind, cell, next_facing))
+      declarations.append(declaration.trim_suffix(";"))
+    if changed:
+      updated = updated.left(block.start) + ";\n".join(declarations) + (";" if not declarations.is_empty() else "") + updated.substr(block.end)
+  if not deleted_detectors.is_empty(): updated = _remove_detector_objectives(updated, deleted_detectors)
+  var result := PARSER.parse(updated)
+  if result.has("error"):
+    status.text = result.error
+    return
+  _set_source(updated)
+  _select_keys(next_keys)
+
 func _place_editor_kind(kind: String, cell: Vector2i, facing := "E") -> void:
   if game._building_at(cell, kind, facing) != null:
     status.text = "That position is occupied."
@@ -788,6 +896,8 @@ func _place_editor_kind(kind: String, cell: Vector2i, facing := "E") -> void:
   elif kind == "detector": extra = ", [photon]"
   elif kind == "stray_particle": extra = ", E, [electron]"
   elif kind == "edge_wall": extra = ", " + facing
+  extra += ", fixed=p"
+  if kind in CATALOG.ROTATABLE_KINDS: extra += CATALOG.rotation_lock_flag(kind)
   _set_source(source.text.trim_suffix("\n") + "\n%s: {x=%d, y=%d%s};\n" % [kind, cell.x, cell.y, extra])
   _select_at(cell, kind, facing)
 
@@ -802,6 +912,9 @@ func _select_at(cell: Vector2i, kind := "", facing := "E") -> void:
 
 func _copy_selected() -> void:
   if selected_block < 0 or game.simulating: return
+  if game.editor_selected_keys.size() > 1:
+    status.text = "Select one building to copy."
+    return
   var block: Dictionary = blocks[selected_block]
   var first: Dictionary = block.entries[0]
   copied_origin = Vector2i(first.x, first.y) if edit_range else selected_cell
@@ -890,6 +1003,9 @@ func _replace_selected_cell(replacement: String) -> bool:
 
 func _move_block(from_cell: Vector2i, to_cell: Vector2i) -> void:
   if parsed.has("error") or from_cell == to_cell: return
+  if game.editor_selected_keys.size() > 1:
+    _edit_selection("move", false, to_cell - from_cell)
+    return
   if selected_cell != from_cell: _select_at(from_cell)
   if selected_block < 0 or selected_cell != from_cell: return
   if not game.is_cell_on_board(to_cell):
@@ -952,6 +1068,33 @@ func _build_visual_form() -> void:
   visual_fields.clear()
   property_error.text = ""
   if selected_block < 0: return
+  if game.editor_selected_keys.size() > 1:
+    var hint := UI.label("Changes apply to all selected buildings.")
+    hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    visual_form.add_child(hint)
+    UI.button(visual_form, "Lock positions", _edit_selection.bind("position", true))
+    UI.button(visual_form, "Unlock positions", _edit_selection.bind("position", false))
+    UI.button(visual_form, "Lock rotation / polarity / colour", _edit_selection.bind("rotation", true))
+    UI.button(visual_form, "Unlock rotation / polarity / colour", _edit_selection.bind("rotation", false))
+    UI.button(visual_form, "Allow particle changes", _edit_selection.bind("particles", true))
+    UI.button(visual_form, "Lock particle settings", _edit_selection.bind("particles", false))
+    var property_name := LineEdit.new()
+    property_name.placeholder_text = "Property (e.g. facing, period, particles)"
+    visual_form.add_child(property_name)
+    var property_value := LineEdit.new()
+    property_value.placeholder_text = "Value (e.g. N, 4, electron)"
+    visual_form.add_child(property_value)
+    UI.button(visual_form, "Apply property to selection", func() -> void:
+      var name := property_name.text.strip_edges().to_lower()
+      var value := property_value.text.strip_edges()
+      var valid := RegEx.new()
+      valid.compile("^[a-z_][a-z0-9_]*$")
+      if valid.search(name) == null or name in ["x", "y", "id", "kind", "fixed"] or value.is_empty() or "}" in value or (name != "particles" and ("," in value or " " in value)):
+        property_error.text = "Enter a property and value. Set locks with the buttons above."
+        return
+      _edit_selection("property", false, Vector2i.ZERO, name, value)
+    )
+    return
   var block: Dictionary = blocks[selected_block]
   var entry: Dictionary = block.entries[0]
   if block.entries.size() > 1:
@@ -1139,7 +1282,7 @@ func _apply_visual_properties() -> void:
       _build_visual_form()
 
 func _open_properties() -> void:
-  if selected_block < 0: return
+  if selected_block < 0 or game.editor_selected_keys.size() > 1: return
   var declaration: String = PARSER.mask_comments(blocks[selected_block].text).replace("\n", " ")
   if not edit_range: declaration = _single_declaration(declaration, selected_cell)
   var entry: Dictionary = blocks[selected_block].entries[0]
@@ -1239,6 +1382,9 @@ func _apply_properties() -> void:
 
 func _delete_selected() -> void:
   if selected_block < 0: return
+  if game.editor_selected_keys.size() > 1:
+    _edit_selection("delete")
+    return
   _replace_selected_cell("")
 
 func _remove_detector_objectives(updated: String, deleted: PackedStringArray) -> String:
@@ -1336,6 +1482,7 @@ func _add_star_rule(rule: Dictionary = {}) -> void:
   var cost_field := _medal_field(column, "Maximum build cost", "Optional")
   if rule.has("cost"): cost_field.text = _medal_value(rule.cost)
   var excluded := _medal_field(column, "Excluded buildings (comma-separated)", "e.g. reflector, magnet")
+  excluded.tooltip_text = "Only buildings added from the player's inventory count."
   excluded.text = ", ".join(rule.get("no_buildings", []))
   var hit_stars := CheckBox.new()
   hit_stars.text = "Hit every placed star"
@@ -1774,6 +1921,13 @@ func _location_device_selected(action: String) -> void:
   location_dialog.hide()
   _location_selected.call_deferred(true)
 
+func _suggested_level_filename() -> String:
+  var title := str(parsed.get("title", "")).strip_edges()
+  if title.is_empty():
+    return path.get_file() if not path.is_empty() and not path.begins_with("content://") else "new-level.level"
+  var filename := title.validate_filename()
+  return filename if filename.to_lower().ends_with(".level") else filename + ".level"
+
 func _show_file_dialog(mode: FileDialog.FileMode, device_files := false) -> void:
   if file_dialog.visible: return
   if OS.has_feature("android"):
@@ -1795,7 +1949,7 @@ func _show_file_dialog(mode: FileDialog.FileMode, device_files := false) -> void
   file_dialog.title = "Save Vertex level (.level)" if saving else "Open level"
   file_dialog.filters = PackedStringArray(["*.level ; Vertex levels"]) if device_files or not saving else PackedStringArray()
   file_dialog.current_dir = directory
-  file_dialog.current_file = (path.get_file() if not path.is_empty() and not path.begins_with("content://") else "new-level.level") if saving else ""
+  file_dialog.current_file = _suggested_level_filename() if saving else ""
   return_to_source = return_to_source or source_dialog.visible
   if source_dialog.visible: source_dialog.hide()
   file_dialog.popup_centered_clamped(Vector2i(820, 560), 0.88)

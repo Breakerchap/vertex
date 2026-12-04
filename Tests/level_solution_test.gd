@@ -38,6 +38,9 @@ func _ready() -> void:
   game.selected_building = game._building_at(Vector2i(1, 1))
   game._move_selected_to(Vector2i(1, 2))
   game._rotate_selected()
+  assert(game.remove_button.disabled)
+  game._remove_selected()
+  assert(game._building_at(Vector2i(1, 2)).polarity == 1, "Players can move and rotate a starting piece but cannot remove it.")
   game.selected_building = game._building_at(Vector2i(0, 0))
   game._rotate_selected()
   game.selected_building = game._building_at(Vector2i(2, 3))
@@ -62,7 +65,7 @@ func _ready() -> void:
   assert(game._building_at(Vector2i(1, 2)).polarity == 1)
   assert(game._building_at(Vector2i(2, 2)).filter_colour == 1)
   assert(game._building_at(Vector2i(2, 2), "edge_wall", "N") != null)
-  assert(game._building_at(Vector2i(2, 3)) == null)
+  assert(game._building_at(Vector2i(2, 3)) != null)
   assert(game._building_at(Vector2i(0, 0)).period == 1.5)
   assert(dialog.store.capture(game._snapshot_build(), named.name).buildings == active_setup)
   game.undo_build()
@@ -96,6 +99,9 @@ func _ready() -> void:
   invalid.buildings.back().x = 4
   invalid.buildings.back().y = 4
   assert(reopened.restore(invalid).has("error"))
+  invalid = shipped.duplicate(true)
+  invalid.buildings = invalid.buildings.filter(func(piece: Dictionary) -> bool: return piece.get("source", -1) != 3)
+  assert(reopened.restore(invalid).has("error"), "A solution cannot omit a movable starting piece.")
 
   game.forecast_grid_ticks = 3.0
   game.forecast_counts = {"any@d1": 2, "any@d2": 3}

@@ -49,7 +49,8 @@ func _run() -> void:
   emitter.start_on_ready = false
   sim.add_child(emitter)
   var emitted := emitter.emit_particle(Particle.Flavour.ELECTRON, false, Vector2.RIGHT)
-  var product := sim._spawn_product(Particle.Flavour.ELECTRON, false, Vector2(1000, 0), Vector2.RIGHT)
+  var product := PARTICLES.instantiate(Particle.Flavour.ELECTRON)
+  sim._launch_product(product, Vector2(1000, 0), Vector2.RIGHT * product.speed)
   for particle in [emitted, product]:
     _check(particle.mass == 7.0 and particle.speed == 2.25 and particle.size == 0.42 and particle.charge == -3, "Spawned particles should retain all scene settings.")
   emitted.mass = 8.0

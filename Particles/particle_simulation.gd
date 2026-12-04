@@ -603,7 +603,7 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       particle_event.emit("annihilation", contact.at)
       if _passes_through(a, b): continue
     if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
-      _bounce(a, b, contact, pulled)
+      _bounce(a, b, contact)
       var reflection_time: float = contact.get("reflection_time", contact.time)
       redirected[a] = reflection_time
       redirected[b] = reflection_time
@@ -615,21 +615,21 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       if b.is_queued_for_deletion(): redirected[b] = contact.time
       continue
     if a.flavour == Particle.Flavour.ELECTRON and b.flavour == Particle.Flavour.ELECTRON:
-      _perpendicular_reaction(a, b, contact, Particle.Flavour.PHOTON)
+      _pair_reaction(a, b, contact, Particle.Flavour.PHOTON)
       redirected[a] = contact.time
       redirected[b] = contact.time
       continue
     var photon := a if a.flavour == Particle.Flavour.PHOTON else b
     var other := b if photon == a else a
     if photon.flavour == Particle.Flavour.PHOTON and other.is_pion():
-      var incoming: Vector2 = contact.velocity_a if photon == a else contact.velocity_b
-      _split_pion(other, photon, contact.at, incoming)
+      var axis := _reaction_axis(contact) * (1.0 if photon == a else -1.0)
+      _split_pion(other, photon, contact.at, _combined_momentum(a, b, contact), axis)
       redirected[a] = contact.time
       redirected[b] = contact.time
       continue
     if _can_bind(a, b):
       var participants: Array[Particle] = [a, b]
-      var momentum: Vector2 = a.mass * contact.velocity_a + b.mass * contact.velocity_b
+      var momentum := _combined_momentum(a, b, contact)
       if not pulled and a.is_quark() and b.is_quark():
         for c in particles:
           if c == a or c == b or not paths.has(c) or c.is_queued_for_deletion() or redirected.has(c): continue
@@ -637,13 +637,13 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
           var leg := _touching_leg(c, paths[c], a, paths[a], b, paths[b], contact.time)
           if not leg.is_empty():
             participants.append(c)
-            momentum += c.mass * _leg_velocity(leg)
+            momentum += _momentum_mass(c) * _leg_velocity(leg)
             break
       _bind_quarks(participants, contact.at, momentum)
       for participant in participants: redirected[participant] = contact.time
       continue
     if a.mass == b.mass:
-      _bounce(a, b, contact, pulled)
+      _bounce(a, b, contact)
       redirected[a] = contact.time
       redirected[b] = contact.time
       terminal_hits.erase(a)
@@ -652,10 +652,14 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
 
     var lighter := a if a.mass < b.mass else b
     var heavier := b if lighter == a else a
-    _release_holder(heavier)
-    _release_holder(lighter)
-    lighter.queue_free()
+    var at: Vector2 = contact.at_a if heavier == a else contact.at_b
+    var velocity := _combined_momentum(a, b, contact) / _momentum_mass(heavier)
+    _consume(lighter)
+    _redirect_particle(heavier, at, velocity)
+    heavier.speed = velocity.length()
     redirected[lighter] = contact.time
+    redirected[heavier] = contact.time
+    terminal_hits.erase(heavier)
     particle_event.emit("absorption", contact.at)
   for contact in push_contacts:
     if redirected.get(contact.a, -1.0) == contact.time:
@@ -687,6 +691,21 @@ func _circles_overlap(a: Particle, b: Particle) -> bool:
 
 func _leg_velocity(leg: Dictionary) -> Vector2:
   return leg.get("velocity", Vector2.ZERO)
+
+func _momentum_mass(particle: Particle) -> float:
+  # Massless particles still carry momentum in the game's movement units.
+  return particle.mass if particle.mass > 0.0 else 1.0
+
+func _combined_momentum(a: Particle, b: Particle, contact: Dictionary) -> Vector2:
+  return _momentum_mass(a) * contact.velocity_a + _momentum_mass(b) * contact.velocity_b
+
+func _reaction_axis(contact: Dictionary) -> Vector2:
+  var relative: Vector2 = contact.velocity_a - contact.velocity_b
+  if not relative.is_zero_approx(): return relative.normalized()
+  var separation: Vector2 = contact.get("separation", Vector2.ZERO)
+  if separation.is_zero_approx():
+    separation = contact.get("at_a", Vector2.ZERO) - contact.get("at_b", Vector2.ZERO)
+  return separation.normalized()
 
 func _contact_precedes(a: Dictionary, b: Dictionary) -> bool:
   if a.time != b.time: return a.time < b.time
@@ -813,46 +832,35 @@ func _redirect_reflection(particle: Particle, at: Vector2, heading: Vector2) -> 
   var direction := heading.normalized().snapped(Vector2.ONE * REFLECTION_QUANTUM)
   _redirect_particle(particle, point, direction)
 
-func _bounce(a: Particle, b: Particle, contact: Dictionary, pulled := false) -> void:
+func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   var velocity_a: Vector2 = contact.velocity_a
   var velocity_b: Vector2 = contact.velocity_b
   var relative := velocity_a - velocity_b
   var separation: Vector2 = contact.get("separation", contact.at_a - contact.at_b)
   var normal := (relative if separation.is_zero_approx() else separation).normalized()
-  var z_bounce := a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON
-  if z_bounce:
-    # Z collisions deflect both particles without changing their travel speeds.
-    velocity_a = velocity_a.bounce(normal)
-    velocity_b = velocity_b.bounce(normal)
-  elif pulled:
-    # Gluon contacts are already head-on along the chosen grid axis.
-    # Swap the velocities exactly, without introducing angular drift.
-    var incoming_a := velocity_a
-    velocity_a = velocity_b
-    velocity_b = incoming_a
+  if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
+    _reflect_from_z_contact(a, contact.at_a, velocity_a, normal)
+    _reflect_from_z_contact(b, contact.at_b, velocity_b, -normal)
   else:
-    var exchange := relative.dot(normal) * normal
-    velocity_a -= exchange
-    velocity_b += exchange
-  if a.mass == 0.0 or z_bounce:
-    if velocity_a.is_zero_approx(): velocity_a = normal
-  elif not pulled:
+    var mass_a := _momentum_mass(a)
+    var mass_b := _momentum_mass(b)
+    var exchange := (2.0 * relative.dot(normal) / (mass_a + mass_b)) * normal
+    velocity_a -= exchange * mass_b
+    velocity_b += exchange * mass_a
     a.speed = velocity_a.length()
-  if b.mass == 0.0 or z_bounce:
-    if velocity_b.is_zero_approx(): velocity_b = -normal
-  elif not pulled:
     b.speed = velocity_b.length()
-  if z_bounce:
-    _redirect_reflection(a, contact.at_a, velocity_a)
-    _redirect_reflection(b, contact.at_b, velocity_b)
-    # A particle bounce can send either particle back toward its last blocker.
-    a.source_building = null
-    b.source_building = null
-  else:
     _redirect_particle(a, contact.at_a, velocity_a)
     _redirect_particle(b, contact.at_b, velocity_b)
   _keep_separating(a, b)
   particle_event.emit("reflection", contact.at)
+
+func _reflect_from_z_contact(particle: Particle, at: Vector2, velocity: Vector2, normal: Vector2) -> void:
+  # Z contacts reflect each particle at its existing speed. A holder still anchors its particle.
+  if is_instance_valid(particle.held_by): return
+  var heading := normal if velocity.is_zero_approx() else velocity.bounce(normal)
+  _redirect_reflection(particle, at, heading)
+  # The reflection can send the particle back toward its last blocker.
+  particle.source_building = null
 
 func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2) -> void:
   var constituents: Array[Vector2i] = []
@@ -871,21 +879,17 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2)
   var baryons := [Particle.Flavour.DELTA_MINUS, Particle.Flavour.NEUTRON, Particle.Flavour.PROTON, Particle.Flavour.DELTA_PLUS]
   var result := PARTICLES.instantiate(pions[ups] if constituents.size() == 2 else baryons[ups])
   result.constituents = constituents
-  result.direction = momentum
-  result.position = to_local(SimulationGrid.center(at))
-  add_child(result)
+  _launch_product(result, SimulationGrid.center(at), momentum / _momentum_mass(result))
   particle_event.emit("fusion", result.global_position)
 
-func _split_pion(pion: Particle, photon: Particle, at: Vector2, incoming: Vector2) -> void:
+func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
   at = _reaction_site(pion, photon, at)
   _consume(pion)
   _consume(photon)
-  var axis := (photon.direction if incoming.is_zero_approx() else incoming).orthogonal()
   var quarks: Array[Particle] = []
   for constituent in pion.constituents:
-    quarks.append(_spawn_product(constituent.x, false, at, axis, constituent.y))
-    axis = -axis
-  _keep_separating(quarks[0], quarks[1])
+    quarks.append(PARTICLES.instantiate(constituent.x, false, constituent.y))
+  _launch_pair(quarks[0], quarks[1], at, momentum, axis)
   particle_event.emit("fusion", at)
 
 func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary, terminal_hits: Dictionary) -> bool:
@@ -894,30 +898,21 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var other := b if neutrino == a else a
   if other.is_w_boson():
     var at: Vector2 = contact.at_b if other == b else contact.at_a
-    var velocity: Vector2 = contact.velocity_b if other == b else contact.velocity_a
-    var product := _convert_w_boson(neutrino, other, at, velocity)
+    var product := _convert_w_boson(neutrino, other, at, _combined_momentum(a, b, contact))
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
     if a.isAnti and b.isAnti: return false
     var product := Particle.Flavour.PHOTON if a.isAnti != b.isAnti else Particle.Flavour.NEUTRINO
-    _perpendicular_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO)
+    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO)
     return true
 
-  var incoming: Vector2 = contact.velocity_a if neutrino == a else contact.velocity_b
-  var outgoing: Vector2 = contact.velocity_b if neutrino == a else contact.velocity_a
   if other.is_pion() and (not neutrino.isAnti or other.flavour == Particle.Flavour.PION_ZERO):
-    var normal: Vector2 = contact.at_a - contact.at_b if neutrino == a else contact.at_b - contact.at_a
-    if normal.is_zero_approx(): normal = outgoing - incoming
-    normal = normal.normalized()
-    var rebound := incoming - 2.0 * (incoming - outgoing).dot(normal) * normal
-    var at: Vector2 = contact.at_a if neutrino == a else contact.at_b
-    _redirect_particle(neutrino, at, normal if rebound.is_zero_approx() else rebound)
-    _release_holder(other)
-    _keep_separating(neutrino, other)
-    redirected[neutrino] = contact.time
-    terminal_hits.erase(neutrino)
-    particle_event.emit("reflection", contact.at)
+    _bounce(a, b, contact)
+    redirected[a] = contact.time
+    redirected[b] = contact.time
+    terminal_hits.erase(a)
+    terminal_hits.erase(b)
     return true
 
   var flavour := other.flavour
@@ -951,29 +946,28 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
       _: return false
 
   var origin := _reaction_site(neutrino, other, contact.at)
+  var momentum := _combined_momentum(a, b, contact)
   _consume(neutrino)
   _consume(other)
-  if incoming.is_zero_approx(): incoming = neutrino.direction
-  if outgoing.is_zero_approx(): outgoing = incoming
-  var result := _spawn_product(flavour, anti, origin, outgoing, colour, constituents)
+  var result := PARTICLES.instantiate(flavour, anti, colour)
+  result.constituents = constituents
   if extra_lepton:
-    var lepton := _spawn_product(Particle.Flavour.ELECTRON, other.flavour == Particle.Flavour.DELTA_PLUS, origin, incoming.orthogonal())
-    _keep_separating(result, lepton)
+    var lepton := PARTICLES.instantiate(Particle.Flavour.ELECTRON, other.flavour == Particle.Flavour.DELTA_PLUS)
+    var axis := _reaction_axis(contact) * (1.0 if neutrino == a else -1.0)
+    _launch_pair(result, lepton, origin, momentum, axis)
+  else:
+    _launch_product(result, SimulationGrid.center(origin), momentum / _momentum_mass(result))
   particle_event.emit("fusion", origin)
   return true
 
-func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2) -> Particle:
+func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, momentum: Vector2) -> Particle:
   var flavour := Particle.Flavour.Z_BOSON
   if not neutrino.isAnti:
     flavour = Particle.Flavour.W_MINUS if boson.flavour == Particle.Flavour.W_PLUS else Particle.Flavour.W_PLUS
   _consume(neutrino)
   _consume(boson)
   var product := PARTICLES.instantiate(flavour)
-  product.free_flight = not at.is_equal_approx(SimulationGrid.center(at)) or not _is_grid_heading(velocity)
-  product.direction = velocity
-  product.speed = velocity.length()
-  product.position = to_local(at)
-  add_child(product)
+  _launch_product(product, at, momentum / _momentum_mass(product))
   particle_event.emit("fusion", at)
   return product
 
@@ -989,45 +983,61 @@ func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
     if muon.isAnti != other.isAnti:
       products = [[Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.PHOTON, false], [Particle.Flavour.PHOTON, false]]
     else:
-      products = [[Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.ELECTRON, muon.isAnti],
-        [Particle.Flavour.NEUTRINO, false], [Particle.Flavour.NEUTRINO, false]]
+      products = [[Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.NEUTRINO, false],
+        [Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.NEUTRINO, false]]
   else:
     return false
   var at := _reaction_site(a, b, contact.at)
-  var velocity_a: Vector2 = contact.velocity_a
-  var velocity_b: Vector2 = contact.velocity_b
-  var momentum := (a.mass * velocity_a + b.mass * velocity_b) / (a.mass + b.mass)
-  var relative := (velocity_a - velocity_b) * 0.5
-  if relative.is_zero_approx(): relative = (contact.at_a - contact.at_b).normalized()
-  if relative.is_zero_approx(): relative = a.direction.normalized()
-  if relative.is_zero_approx(): relative = Vector2.RIGHT
-  var sideways := relative.orthogonal()
-  if sideways.dot(contact.at_a - contact.at_b) < 0.0: sideways = -sideways
-  var directions := [momentum + relative, momentum - relative, momentum + sideways, momentum - sideways]
+  var momentum := _combined_momentum(a, b, contact)
+  var axis := _reaction_axis(contact) * (1.0 if muon == a else -1.0)
   var spawned: Array[Particle] = []
-  for i in range(products.size()):
-    var heading: Vector2 = directions[i] if not directions[i].is_zero_approx() else relative
-    var product := _spawn_product(products[i][0], products[i][1], at, heading)
-    for previous in spawned: _keep_separating(product, previous)
-    spawned.append(product)
+  for spec in products:
+    spawned.append(PARTICLES.instantiate(spec[0], spec[1]))
+  _launch_group(spawned, at, momentum, axis)
   particle_event.emit("annihilation", at)
   _consume(a)
   _consume(b)
   return true
 
-func _perpendicular_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Particle.Flavour, anti := false) -> void:
+func _pair_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Particle.Flavour, anti := false) -> void:
   var at := _reaction_site(a, b, contact.at)
-  var axis: Vector2 = contact.velocity_a + contact.velocity_b
-  if axis.is_zero_approx(): axis = contact.velocity_a - contact.velocity_b
-  if axis.is_zero_approx(): axis = a.direction
-  if axis.is_zero_approx(): axis = Vector2.RIGHT
-  var sideways := axis.orthogonal()
+  var momentum := _combined_momentum(a, b, contact)
+  var axis := _reaction_axis(contact)
   _consume(a)
   _consume(b)
-  var first := _spawn_product(flavour, anti, at, sideways, Particle.ColourCharge.NONE, [], true)
-  var second := _spawn_product(flavour, anti, at, -sideways, Particle.ColourCharge.NONE, [], true)
-  _keep_separating(first, second)
+  _launch_pair(PARTICLES.instantiate(flavour, anti), PARTICLES.instantiate(flavour, anti), at, momentum, axis)
   particle_event.emit("annihilation", at)
+
+func _launch_pair(first: Particle, second: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
+  var shared := momentum * 0.5
+  var preferred := maxf(1.0, (first.speed * _momentum_mass(first) + second.speed * _momentum_mass(second)) * 0.5)
+  var forward := axis if momentum.is_zero_approx() else momentum.normalized()
+  if forward.is_zero_approx(): forward = Vector2.RIGHT
+  # Keep the usual product speed where possible. The sideways components cancel.
+  # Keep a small spread when the forward momentum alone reaches that speed.
+  var minimum_spread := preferred * 0.1
+  var spread_squared := maxf(minimum_spread * minimum_spread, preferred * preferred - shared.length_squared())
+  var sideways := forward.orthogonal() * sqrt(spread_squared)
+  var centre := SimulationGrid.center(at)
+  _launch_product(first, centre, (shared + sideways) / _momentum_mass(first))
+  _launch_product(second, centre, (shared - sideways) / _momentum_mass(second))
+  _keep_separating(first, second)
+
+func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, axis: Vector2) -> void:
+  var shared := momentum / products.size()
+  var spread := 0.0
+  for product in products:
+    spread += product.speed * _momentum_mass(product) / products.size()
+  spread = maxf(1.0, spread)
+  # A product can only come to rest if the two momentum magnitudes match.
+  if is_equal_approx(spread, shared.length()): spread *= 1.1
+  if axis.is_zero_approx(): axis = Vector2.RIGHT
+  var centre := SimulationGrid.center(at)
+  for i in range(products.size()):
+    var product := products[i]
+    var outward := axis.rotated(TAU * i / products.size()) * spread
+    _launch_product(product, centre, (shared + outward) / _momentum_mass(product))
+    for previous in range(i): _keep_separating(product, products[previous])
 
 func _reaction_site(a: Particle, b: Particle, at: Vector2) -> Vector2:
   if is_instance_valid(a.held_by): return a.global_position
@@ -1038,15 +1048,12 @@ func _consume(particle: Particle) -> void:
   _release_holder(particle)
   particle.queue_free()
 
-func _spawn_product(flavour: Particle.Flavour, anti: bool, at: Vector2, heading: Vector2,
-    colour := Particle.ColourCharge.NONE, constituents: Array[Vector2i] = [], exact_heading := false) -> Particle:
-  var product := PARTICLES.instantiate(flavour, anti, colour)
-  product.free_flight = exact_heading and not _is_grid_heading(heading)
-  product.direction = heading
-  product.constituents = constituents
-  product.position = to_local(SimulationGrid.center(at))
+func _launch_product(product: Particle, at: Vector2, velocity: Vector2) -> void:
+  product.free_flight = not at.is_equal_approx(SimulationGrid.center(at)) or not _is_grid_heading(velocity)
+  product.direction = velocity
+  product.speed = velocity.length()
+  product.position = to_local(at)
   add_child(product)
-  return product
 
 func _active_descendants(group: StringName) -> Array[Node]:
   var result: Array[Node] = []
