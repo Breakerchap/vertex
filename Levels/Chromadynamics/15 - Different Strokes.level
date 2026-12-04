@@ -1,0 +1,17 @@
+title: 15 - Different Strokes;
+8 x 5;
+
+throughput_medal: {any@d1: period=8.0; any@d2: period=8.0};
+cost_medal: {140};
+star_medal: {any: period=4.0; cost: 140};
+
+emitter: {x=3, y=0, N, [up_b, down_r], period=4.0, fixed=pr}
+emitter: {x=0, y=2, E, [up_g, down_b], period=4.0, fixed=pr}
+emitter: {x=1, y=4, S, [up_r, down_g], period=4.0, fixed=pr}
+detector: {x=7, y=3, [proton], fixed=p, id=d1};
+detector: {x=7, y=1, [neutron], fixed=p, id=d2};
+wall: {x=7, y=0, fixed=p};
+wall: {x=7, y=2, fixed=p};
+wall: {x=7, y=4, fixed=p};
+
+inventory: {reflector=6, magnet=24, glass=16, filter=16, holder=3, pusher=16};

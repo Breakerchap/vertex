@@ -1,0 +1,75 @@
+title: 08 - Rejected;
+order: 8;
+11 x 15;
+
+rotation: 8;
+
+throughput_medal: {period=12};
+cost_medal: {0};
+star_medal: {any@d1: period=36; any@d2: period=36; any@d3: period=36};
+
+emitter: {x=5, y=14, S, [up_r, up_g, up_b], period=12, fixed=pr};
+
+emitter: {x=0, y=12, E, [down_b, down_g], period=5, fixed=pr};
+emitter: {x=10, y=11, W, [down_r, down_b], period=7, fixed=pr};
+emitter: {x=3, y=3, W, [down_g, down_b], period=11, fixed=pr};
+emitter: {x=7, y=3, E, [down_b, down_r], period=13, fixed=pr};
+
+emitter: {x=0, y=8, E, [photon, pion_minus], period=4.5, fixed=p}
+
+magnet: {x=5, y=10, +, fixed=p}
+magnet: {x=5, y=6, polarity=positive, fixed=p};
+
+magnet: {x=1, y=10, polarity=negative, fixed=pc};
+magnet: {x=9, y=7, polarity=positive, fixed=c};
+
+magnet: {x=2, y=12, polarity=negative, fixed=p};
+magnet: {x=8, y=11, polarity=positive, fixed=p};
+magnet: {x=2, y=3, polarity=negative, fixed=p};
+magnet: {x=8, y=3, polarity=positive, fixed=p};
+
+magnet: {x=9, y=10, polarity=negative, fixed=pc};
+magnet: {x=1, y=6, polarity=negative};
+
+filter: {x=3, y=10, colour=blue, fixed=p};
+filter: {x=7, y=8, colour=green, fixed=r};
+
+filter: {x=7, y=10, colour=blue, fixed=pr};
+filter: {x=3, y=6, colour=green, fixed=pr};
+
+filter: {x=2, y=9, colour=red, fixed=pr};
+filter: {x=8, y=8, colour=green, fixed=pr};
+filter: {x=2, y=5, colour=red, fixed=pr};
+filter: {x=8, y=5, colour=green, fixed=pr};
+
+filter: {x=1, y=7, colour=red, fixed=pr};
+filter: {x=5, y=3, colour=red, fixed=p};
+filter: {x=9, y=2, colour=green, fixed=pr};
+
+reflector: {x=10, y=8, W, fixed=pr};
+
+wall: {x=2, y=14, fixed=p};
+wall: {x=8, y=14, fixed=p};
+wall: {x=2, y=0, fixed=p};
+wall: {x=8, y=0, fixed=p};
+wall: {x=0, y=6, fixed=p};
+wall: {x=10, y=6, fixed=p};
+
+glass: {x=4, y=7};
+glass: {x=6, y=4};
+
+detector: {x=1, y=0, [up_r], fixed=p, id=d1};
+detector: {x=5, y=0, [up_b], fixed=p, id=d2};
+detector: {x=9, y=0, [up_g], fixed=p, id=d3};
+
+clear: {d1 OR d2 OR d3};
+
+
+
+pusher: {x=3, y=9, SE, fixed=p}
+pusher: {x=7, y=6, N, fixed=p}
+pusher: {x=7, y=12, NE, fixed=p}
+pusher: {x=0, y=11, E, fixed=p}
+pusher: {x=4, y=1, NE, fixed=p}
+pusher: {x=6, y=1, SE, fixed=pr}
+inventory: {wall=0, magnet=6, glass=2, pusher=6};
