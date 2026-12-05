@@ -695,11 +695,18 @@ func _leg_velocity(leg: Dictionary) -> Vector2:
   return leg.get("velocity", Vector2.ZERO)
 
 func _momentum_mass(particle: Particle) -> float:
-  # Massless particles still carry momentum in the game's movement units.
+  # Effective mass for elastic bounces and product-velocity calculations.
+  # Keep massless divisors nonzero; incoming reaction momentum is separate.
   return particle.mass if particle.mass > 0.0 else 1.0
 
+func _incoming_momentum(particle: Particle, velocity: Vector2) -> Vector2:
+  # Both neutrino variants are massless catalysts in Vertex's reaction rules.
+  # They supply no momentum, but still travel, reflect and respond to fields.
+  if particle.flavour == Particle.Flavour.NEUTRINO: return Vector2.ZERO
+  return _momentum_mass(particle) * velocity
+
 func _combined_momentum(a: Particle, b: Particle, contact: Dictionary) -> Vector2:
-  return _momentum_mass(a) * contact.velocity_a + _momentum_mass(b) * contact.velocity_b
+  return _incoming_momentum(a, contact.velocity_a) + _incoming_momentum(b, contact.velocity_b)
 
 func _reaction_axis(contact: Dictionary) -> Vector2:
   var relative: Vector2 = contact.velocity_a - contact.velocity_b

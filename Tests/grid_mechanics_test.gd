@@ -47,6 +47,7 @@ func _at(particle: Particle, cell: Vector2) -> bool:
 func _momentum(particles: Array[Particle]) -> Vector2:
   var total := Vector2.ZERO
   for particle in particles:
+    if particle.flavour == Particle.Flavour.NEUTRINO: continue
     var weight := particle.mass if particle.mass > 0.0 else 1.0
     total += weight * particle.speed * particle.direction.normalized()
   return total
@@ -399,6 +400,51 @@ func _neutrino_reactions() -> void:
         and is_equal_approx(neutrino.speed, 1.5) and is_equal_approx(pion.speed, 1.0) and _at(pion, Vector2.ZERO),
         "%s should reflect from %s without changing the pion." % [name, target])
 
+func _neutrino_momentum() -> void:
+  # Use direct contacts so the test isolates reaction momentum from W fields
+  # and from the collision time or hitbox geometry.
+  var conversions := [
+    ["neutrino", "electron", "positron", 0.8],
+    ["anti_neutrino", "electron", "muon", 0.4],
+    ["anti_neutrino", "muon", "electron", 1.0],
+    ["neutrino", "up_r", "down_r", 0.8],
+    ["anti_neutrino", "up_r", "up_g", 0.8],
+    ["neutrino", "proton", "neutron", 0.4],
+    ["anti_neutrino", "proton", "delta_plus", 0.4],
+    ["anti_neutrino", "neutron", "delta_minus", 0.4],
+    ["neutrino", "w_plus", "w_minus", 0.4],
+    ["anti_neutrino", "w_minus", "z_boson", 0.4],
+  ]
+  for spec in conversions:
+    for reverse in [false, true]:
+      for incoming in [Vector2.UP * 1.5, Vector2.LEFT * 1.5, Vector2.RIGHT * 1.5]:
+        _new_board()
+        var neutrino := _particle(spec[0], Vector2.ZERO)
+        var target := _particle(spec[1], Vector2.ZERO)
+        var target_speed := minf(0.8, target.limited_speed(INF))
+        if target.mass >= 4.0: target_speed = 0.4
+        var target_velocity := Vector2.RIGHT * target_speed
+        var a := target if reverse else neutrino
+        var b := neutrino if reverse else target
+        var contact := {"at": Vector2.ZERO, "at_a": Vector2.ZERO, "at_b": Vector2.ZERO, "time": 0.0,
+          "velocity_a": target_velocity if reverse else incoming, "velocity_b": incoming if reverse else target_velocity}
+        _check(sim._combined_momentum(a, b, contact).is_equal_approx(target_velocity * target.mass),
+          "Only the non-neutrino should contribute incoming momentum, regardless of contact order.")
+        _check(sim._neutrino_reaction(a, b, contact, {}, {}), "Expected a neutrino conversion.")
+        var products := sim._particles()
+        _check(products.size() == 1 and products[0].level_particle_name() == spec[2]
+          and products[0].direction.is_equal_approx(Vector2.RIGHT) and is_equal_approx(products[0].speed, spec[3]),
+          "%s + %s should retain the target momentum subject to the product speed cap." % [spec[0], spec[1]])
+
+  _new_board()
+  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var electron := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
+  sim.step_simulation()
+  var products := sim._particles()
+  _check(products.size() == 1 and products[0].level_particle_name() == "positron"
+    and products[0].speed == 0.0 and products[0].direction.is_zero_approx(),
+    "A neutrino cannot impart motion to a stationary target.")
+
 func _pair_products() -> void:
   for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
     for head_on in [false, true]:
@@ -406,11 +452,12 @@ func _pair_products() -> void:
       var first := _particle(reaction[0], Vector2.LEFT)
       var second := _particle(reaction[1], Vector2.RIGHT if head_on else Vector2.UP, Vector2.LEFT if head_on else Vector2.DOWN)
       var incoming := _momentum([first, second])
+      var relative := first.direction.normalized() * first.speed - second.direction.normalized() * second.speed
       sim.step_simulation()
       var products := sim._particles()
       _check(products.size() == 2 and products.all(func(p: Particle) -> bool: return p.level_particle_name() == reaction[2] and p.speed > 0.0), "The reaction should make two moving %s particles." % reaction[2])
       if products.size() == 2:
-        var forward := Vector2.RIGHT if incoming.is_zero_approx() else incoming.normalized()
+        var forward := relative.normalized() if incoming.is_zero_approx() else incoming.normalized()
         _check(products[0].direction.normalized().is_equal_approx(-products[1].direction.normalized())
           and absf(products[0].direction.normalized().dot(forward)) < 0.001
           and products.all(func(p: Particle) -> bool: return is_equal_approx(p.speed, 1.5)),
@@ -422,13 +469,14 @@ func _pair_products() -> void:
   var a := _particle("neutrino", Vector2.ZERO)
   var b := _particle("neutrino", Vector2.ZERO, Vector2.ONE)
   var diagonal := Vector2.ONE.normalized()
-  var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 0.75, "velocity_b": diagonal * 0.5}
+  var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 0.75, "velocity_b": diagonal * 0.25}
+  _check(sim._combined_momentum(a, b, contact).is_zero_approx(), "Two neutrinos have zero combined reaction momentum.")
   sim._pair_reaction(a, b, contact, Particle.Flavour.NEUTRINO, true)
   var products := sim._particles()
-  var incoming := Vector2.RIGHT * 0.75 + diagonal * 0.5
-  _check(products.size() == 2 and absf(products[0].direction.normalized().dot(incoming.normalized())) < 0.001
+  var relative := Vector2.RIGHT * 0.75 - diagonal * 0.25
+  _check(products.size() == 2 and absf(products[0].direction.normalized().dot(relative.normalized())) < 0.001
     and products[0].direction.normalized().is_equal_approx(-products[1].direction.normalized()),
-    "Off-grid products should be exactly perpendicular to incoming momentum.")
+    "Off-grid neutrino pair products should be perpendicular to the relative collision axis when momentum is zero.")
   var heading := products[0].direction
   var holder_cell := Vector2.UP
   var holder = _device("holder", holder_cell)
@@ -1011,6 +1059,7 @@ func _run() -> void:
   _elastic_bounce()
   _muons_and_mass_speeds()
   _neutrino_reactions()
+  _neutrino_momentum()
   _neutrino_detectors()
   _pair_products()
   _reflectors_and_neutrino_holders()
