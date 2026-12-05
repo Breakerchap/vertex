@@ -1,4 +1,5 @@
 title: 09 - Primary Colours;
+order: 9;
 15 x 6;
 
 throughput_medal: {period=12.0};

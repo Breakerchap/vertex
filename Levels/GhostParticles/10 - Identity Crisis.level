@@ -1,0 +1,16 @@
+title: 10 - Identity Crisis;
+order: 10;
+7 x 7;
+
+throughput_medal: {period=4};
+cost_medal: {95};
+star_medal: {any: period=4.0; cost: 190; no_buildings: holder};
+
+emitter: {x=0, y=0, N, [muon], period=4.0, fixed=pr}
+
+emitter: {x=6, y=0, NW, [neutrino, anti_neutrino], period=1.5, fixed=pr}
+detector: {x=6, y=6, [positron], fixed=p}
+
+
+inventory: {magnet=24, glass=8, holder=2, pusher=24};
+

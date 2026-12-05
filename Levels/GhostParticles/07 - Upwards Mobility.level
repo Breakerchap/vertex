@@ -1,0 +1,50 @@
+title: 07 - Upwards Mobility;
+order: 7;
+9 x 4;
+
+throughput_medal: {period=6.0};
+cost_medal: {95};
+star_medal: {any: period=6.0; hit_stars: true};
+
+emitter: {x=8, y=0, W, [neutrino], period=2.0, fixed=pr}
+
+
+
+emitter: {x=8, y=2, W, [down_r, down_g, down_b], period=2.0, fixed=pr}
+detector: {x=0, y=3, [proton], fixed=p}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+inventory: {magnet=24, glass=4, holder=1, pusher=24};

@@ -1,0 +1,17 @@
+title: C1 -;
+14 x 13;
+
+throughput_medal: {period=4.0};
+cost_medal: {30};
+star_medal: {any: period=2.0};
+
+
+
+emitter: {x=0, y=4, E, [electron, positron, up_g, down_r], period=2.0, fixed=pr}
+emitter: {x=0, y=8, E, [electron, positron, up_b, down_g], period=2.0, fixed=pr}
+detector: {x=13, y=0, [photon], fixed=p, id=d1};
+detector: {x=0, y=12, [photon], fixed=p, id=d2};
+detector: {x=6, y=0, [neutron], fixed=p, id=d3};
+detector: {x=7, y=12, [proton], fixed=p, id=d4};
+inventory: {reflector=10, magnet=30, gate=10, glass=10, filter=20, pusher=30};
+clear: {d1 AND d2 AND d3 AND d4};
