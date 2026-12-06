@@ -1,20 +1,16 @@
 title: 01 - Change of Heart;
 order: 1;
-7 x 6;
+7 x 7;
 
 throughput_medal: {period=2.0};
 cost_medal: {35};
 star_medal: {any: period=2.0; cost: 50; no_buildings: glass};
 
-emitter: {x=3, y=0, N, [neutrino], period=4.0, fixed=pr}
-emitter: {x=6, y=3, W, [electron], period=2.0, fixed=pr};
-wall: {x=3, y=2, fixed=p}
-detector: {x=0, y=3, [photon], fixed=p};
+emitter: {x=4, y=0, N, [neutrino], period=4.0, fixed=pr};
+emitter: {x=6, y=4, W, [electron], period=2.0, fixed=pr};
+wall: {x=4, y=2, fixed=p};
+detector: {x=0, y=4, [photon], fixed=p};
 
 
-
-
-
-
-glass: {x=3, y=1, fixed=p}
+glass: {x=4, y=1, fixed=p};
 inventory: {reflector=2, magnet=12, glass=4, pusher=8};

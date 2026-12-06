@@ -25,4 +25,4 @@ emitter: {x=1, y=0, N, [up_r, down_g, up_b], period=1.0, fixed=pr}
 
 
 
-inventory: {reflector=0, magnet=32, glass=8, filter=32};
+inventory: {magnet=32, glass=8, filter=32};
