@@ -1,0 +1,42 @@
+title: 09 -;
+order: 9;
+13 x 12;
+
+throughput_medal: {period=4};
+cost_medal: {60};
+star_medal: {any: period=4.0; no_buildings: magnet};
+
+
+
+
+
+emitter: {x=6, y=0, N, [z_boson], period=4.0, fixed=pr}
+
+wall: {x=9, y=3, fixed=p}
+wall: {x=8, y=3, fixed=p};
+wall: {x=7, y=3, fixed=p};
+wall: {x=6, y=3, fixed=p};
+wall: {x=5, y=3, fixed=p};
+wall: {x=4, y=3, fixed=p};
+wall: {x=3, y=3, fixed=p};
+wall: {x=0, y=6, fixed=p};
+wall: {x=1, y=6, fixed=p};
+wall: {x=2, y=6, fixed=p};
+wall: {x=3, y=6, fixed=p};
+wall: {x=4, y=6, fixed=p};
+wall: {x=12, y=6, fixed=p};
+wall: {x=11, y=6, fixed=p};
+wall: {x=10, y=6, fixed=p};
+wall: {x=9, y=6, fixed=p};
+wall: {x=8, y=6, fixed=p};
+wall: {x=3, y=9, fixed=p};
+wall: {x=5, y=9, fixed=p};
+wall: {x=4, y=9, fixed=p};
+wall: {x=6, y=9, fixed=p};
+wall: {x=7, y=9, fixed=p};
+wall: {x=8, y=9, fixed=p};
+wall: {x=9, y=9, fixed=p};
+detector: {x=6, y=11, [z_boson], fixed=p}
+
+inventory: {magnet=8};
+inventory_piece: {emitter, 6, [electron], period=4.0};

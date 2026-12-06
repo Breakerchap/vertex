@@ -1,16 +1,16 @@
-title: 14 -;
+title: 14 - ;
 order: 14;
-9 x 8;
+11 x 8;
 
 throughput_medal: {period=1.0};
 cost_medal: {155};
-star_medal: {any: period=1.0; cost: 215; no_buildings: holder};
+star_medal: {any: period=1.0; cost: 215};
 
 
-emitter: {x=3, y=0, N, [neutrino], period=3.0, fixed=pr}
-emitter: {x=5, y=0, N, [neutrino], period=3.0, fixed=pr}
-emitter: {x=1, y=0, N, [down_g], period=4.0, fixed=pr};
-emitter: {x=7, y=0, N, [up_r], period=4.0, fixed=pr};
-detector: {x=4, y=7, [photon], fixed=p}
-inventory: {reflector=16, magnet=16, glass=8, holder=1, pusher=16};
+emitter: {x=4, y=0, N, [neutrino], period=3.0, fixed=pr};
+emitter: {x=6, y=0, N, [neutrino], period=3.0, fixed=pr};
+emitter: {x=2, y=0, N, [down_g], period=3.0, fixed=pr};
+emitter: {x=8, y=0, N, [up_r], period=3.0, fixed=pr};
+detector: {x=5, y=7, [photon], fixed=p};
 
+inventory: {reflector=16, magnet=16, glass=8, pusher=16};
