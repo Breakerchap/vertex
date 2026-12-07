@@ -283,6 +283,43 @@ func _reactions() -> void:
     var products := sim._particles()
     _check(products.size() == 1 and products[0].level_particle_name() == baryon_names[ups], "Simultaneous three-colour collisions should directly form " + baryon_names[ups])
 
+func _chronological_contacts() -> void:
+  # Two particles hit an initially open gate within the same substep.
+  # The one physically closer must pass, even though it was created last.
+  for reverse in [false, true]:
+    _new_board()
+    var gate := _device("gate", Vector2.ZERO, {"starts_open": true})
+    var near: Particle
+    var far: Particle
+    if reverse:
+      near = _particle("electron", Vector2(-0.65, 0))
+      far = _particle("electron", Vector2(-0.68, 0))
+    else:
+      far = _particle("electron", Vector2(-0.68, 0))
+      near = _particle("electron", Vector2(-0.65, 0))
+    for item in [[near, -0.65], [far, -0.68]]:
+      var particle: Particle = item[0]
+      particle.free_flight = true
+      particle.global_position = Vector2(item[1] * CELL, 0)
+      particle.flight_cell = Vector2.LEFT * CELL
+    sim.step_simulation(0.3)
+    _check(not near.is_queued_for_deletion() and far.is_queued_for_deletion() and gate.gate_open,
+      "Gate contacts must use arrival time rather than particle creation order.")
+
+  _new_board()
+  var gate := _device("gate", Vector2.ZERO, {"starts_open": false})
+  var electron := _particle("electron", Vector2.LEFT)
+  electron.free_flight = true
+  electron.global_position = Vector2(-0.75, 0) * CELL
+  electron.flight_cell = Vector2.LEFT * CELL
+  var proton := _particle("proton", Vector2.LEFT, Vector2.ZERO, 0.0)
+  proton.free_flight = true
+  proton.global_position = Vector2(-0.6, 0) * CELL
+  proton.flight_cell = Vector2.LEFT * CELL
+  sim.step_simulation(0.15)
+  _check(electron.is_queued_for_deletion() and not gate.gate_open,
+    "A particle destroyed before reaching a gate must not toggle it speculatively.")
+
 func _spatial_broad_phase() -> void:
   _new_board()
   var particles: Array[Particle] = []
@@ -1220,6 +1257,7 @@ func _run() -> void:
   _reactions()
   _ordinary_fusion_speed()
   _spatial_broad_phase()
+  _chronological_contacts()
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()

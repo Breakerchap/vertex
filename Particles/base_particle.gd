@@ -22,7 +22,9 @@ var free_flight := false
 var flight_cell := Vector2.ZERO
 @export var direction := Vector2.RIGHT:
   set(value):
-    direction = value.normalized() if free_flight else SimulationGrid.heading(value)
+    # Preserve an already normalized vector exactly when restoring a
+    # speculative trajectory or copying a forecast.
+    direction = (value if value.is_normalized() else value.normalized()) if free_flight else SimulationGrid.heading(value)
 ## Scale multiplier applied to the particle artwork and hitbox.
 @export var size := 1.0
 ## Mass used when resolving collisions.
