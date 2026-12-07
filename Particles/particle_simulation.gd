@@ -638,30 +638,52 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
         particle.global_position = tile.global_position
   return {}
 
-func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, terminal_hits: Dictionary,
-    contacts: Array[Dictionary]) -> Dictionary:
-  # W bosons only collide with neutrinos. Avoid visiting all W/W and W/other
-  # pairs (which can dominate a board with magnetically circulating W bosons).
-  var all_indices: Array[int] = []
-  var non_w_indices: Array[int] = []
-  var neutrino_indices: Array[int] = []
+# Broad phase: hash every swept segment's radius-expanded AABB into grid
+# cells. Including all legs (pushes, bounces, waits) avoids missing contacts
+# even if a particle crosses a bucket boundary between samples.
+func _candidate_pairs(particles: Array[Particle], paths: Dictionary) -> Array[Vector2i]:
+  var buckets := {}
   for i in range(particles.size()):
     var particle := particles[i]
     if not paths.has(particle): continue
-    all_indices.append(i)
-    if not particle.is_w_boson(): non_w_indices.append(i)
-    if particle.flavour == Particle.Flavour.NEUTRINO: neutrino_indices.append(i)
-  for i in all_indices:
-    var a := particles[i]
-    var candidates := all_indices if a.flavour == Particle.Flavour.NEUTRINO else (neutrino_indices if a.is_w_boson() else non_w_indices)
-    for index in range(candidates.bsearch(i + 1), candidates.size()):
-      var b := particles[candidates[index]]
-      if b in a.separating_from or _passes_through(a, b): continue
-      var contact := _first_contact(a, b, paths[a], paths[b])
-      if not contact.is_empty():
-        contact.a = a
-        contact.b = b
-        contacts.append(contact)
+    var radius := particle.world_collision_radius()
+    var cells := {}
+    for leg in paths[particle]:
+      var bounds := Rect2(leg.from, Vector2.ZERO).expand(leg.to).grow(radius + EPSILON)
+      var low := Vector2i((bounds.position / SimulationGrid.CELL).floor())
+      var high := Vector2i((bounds.end / SimulationGrid.CELL).floor())
+      for x in range(low.x, high.x + 1):
+        for y in range(low.y, high.y + 1):
+          cells[Vector2i(x, y)] = true
+    for cell in cells:
+      if not buckets.has(cell): buckets[cell] = []
+      buckets[cell].append(i)
+  var seen := {}
+  for bucket in buckets.values():
+    for index in range(bucket.size()):
+      var i: int = bucket[index]
+      for next in range(index + 1, bucket.size()):
+        var j: int = bucket[next]
+        if _passes_through(particles[i], particles[j]): continue
+        seen[Vector2i(i, j)] = true
+  var pairs: Array[Vector2i] = []
+  pairs.assign(seen.keys())
+  # The narrow phase must see the same stable pair order as the old loop,
+  # regardless of which bucket produced a candidate first.
+  pairs.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x or (a.x == b.x and a.y < b.y))
+  return pairs
+
+func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, terminal_hits: Dictionary,
+    contacts: Array[Dictionary]) -> Dictionary:
+  for pair in _candidate_pairs(particles, paths):
+    var a := particles[pair.x]
+    var b := particles[pair.y]
+    if b in a.separating_from or _passes_through(a, b): continue
+    var contact := _first_contact(a, b, paths[a], paths[b])
+    if not contact.is_empty():
+      contact.a = a
+      contact.b = b
+      contacts.append(contact)
   contacts.sort_custom(_contact_precedes)
   var redirected := {}
   var push_contacts: Array[Dictionary] = []

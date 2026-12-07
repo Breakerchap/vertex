@@ -255,6 +255,32 @@ func _reactions() -> void:
     var products := sim._particles()
     _check(products.size() == 1 and products[0].level_particle_name() == baryon_names[ups], "Simultaneous three-colour collisions should directly form " + baryon_names[ups])
 
+func _spatial_broad_phase() -> void:
+  _new_board()
+  var particles: Array[Particle] = []
+  var paths := {}
+  var rng := RandomNumberGenerator.new()
+  rng.seed = 1947
+  for i in range(120):
+    var particle := _particle("electron" if i % 2 == 0 else "positron", Vector2(i * 4, 0))
+    particles.append(particle)
+    var start := Vector2(rng.randf_range(-15.0, 15.0), rng.randf_range(-15.0, 15.0)) * CELL
+    var finish := start + Vector2(rng.randf_range(-2.0, 2.0), rng.randf_range(-2.0, 2.0)) * CELL
+    paths[particle] = [{"from": start, "to": finish, "motion": finish - start, "start": 0.0, "end": 1.0, "velocity": (finish - start) / CELL}]
+  var candidates := sim._candidate_pairs(particles, paths)
+  var pairs := {}
+  for pair in candidates: pairs[pair] = true
+  _check(pairs.size() == candidates.size(), "Spatial hashing must deduplicate pairs.")
+  var contacts := 0
+  for i in range(particles.size()):
+    for j in range(i + 1, particles.size()):
+      if sim._passes_through(particles[i], particles[j]): continue
+      if not sim._first_contact(particles[i], particles[j], paths[particles[i]], paths[particles[j]]).is_empty():
+        contacts += 1
+        _check(pairs.has(Vector2i(i, j)), "Spatial hashing must retain every brute-force collision.")
+  _check(contacts > 0 and candidates.size() < particles.size() * (particles.size() - 1) / 8,
+    "Sparse swept paths should require far fewer candidate checks than all pairs.")
+
 func _ordinary_fusion_speed() -> void:
   _new_board()
   var a := _particle("up_r", Vector2.ZERO)
@@ -1164,6 +1190,7 @@ func _run() -> void:
   _rails_and_forecast()
   _reactions()
   _ordinary_fusion_speed()
+  _spatial_broad_phase()
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()
