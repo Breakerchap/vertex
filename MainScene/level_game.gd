@@ -702,9 +702,21 @@ func _screen_to_world(screen_position: Vector2) -> Vector2:
   return get_canvas_transform().affine_inverse() * screen_position
 
 func is_board_pointer(screen_position: Vector2) -> bool:
-  if level.is_empty() or not _board_view().has_point(screen_position): return false
-  var controls: Control = editor_tool_panel if editor_preview else game_sidebar
-  return not is_instance_valid(controls) or not controls.is_visible_in_tree() or not controls.get_global_rect().has_point(screen_position)
+  if level.is_empty() or not get_viewport_rect().has_point(screen_position): return false
+  # Camera fitting reserves entire strips for the HUD, but input only needs
+  # to reserve the actual interactive panels. A zoomed board can extend
+  # into the empty space beside the toolbar and behind the level title.
+  var controls: Array[Control] = [$SimulationControls/Panel]
+  if editor_preview:
+    if not _board_view().has_point(screen_position) and screen_position.y >= _board_view().end.y: return false
+    controls.append(editor_tool_panel)
+  else:
+    controls.append(hud_panel)
+    controls.append(game_sidebar)
+  for control in controls:
+    if is_instance_valid(control) and control.is_visible_in_tree() and control.get_global_rect().has_point(screen_position):
+      return false
+  return true
 
 func _world_to_cell(world_position: Vector2) -> Vector2i:
   var point := world_position / CELL
