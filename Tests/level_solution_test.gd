@@ -115,6 +115,7 @@ func _ready() -> void:
   assert(reopened.delete_saved("../outside.solution") == ERR_INVALID_PARAMETER)
   dialog.hide()
 
+  game.forecast_verified = true
   game.forecast_grid_ticks = 3.0
   game.forecast_counts = {"any@d1": 2, "any@d2": 3}
   game._refresh_output()

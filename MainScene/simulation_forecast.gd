@@ -4,20 +4,20 @@ const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const BOSON = preload("res://Particles/Boson/boson.gd")
 const FRAME_BUDGET_USEC := 3000
 const TICKS_PER_SIMULATION_STEP := SimulationGrid.TICKS_PER_STEP * SimulationGrid.GRID_TICKS_PER_STEP
-const CHECK_INTERVAL := 8 * TICKS_PER_SIMULATION_STEP
 const MIN_FORECAST_TICKS := 96 * TICKS_PER_SIMULATION_STEP
 const MAX_FORECAST_TICKS := 7200 * TICKS_PER_SIMULATION_STEP
-const MAX_CYCLE_EVENTS := 128
-const CYCLE_REPEATS := 3
+const MAX_CYCLE_STATES := 4096
+const MAX_STATE_BYTES := 16 * 1024 * 1024
 
 var shadow: ParticleSimulation
 var measured_counts: Dictionary = {}
 var measured_grid_ticks := 0.0
 var emitters: Array[ParticleEmitter] = []
 var has_rails := false
-var emission_periods: Array[float] = []
-var event_ticks := PackedInt64Array()
-var event_counts: Array[Dictionary] = []
+var verified_cycle := false
+var cycle_states := {}
+var cycle_order: Array[String] = []
+var cycle_bytes := 0
 var counts: Dictionary = {}
 var midpoint_counts: Dictionary = {}
 var elapsed_ticks := 0
@@ -54,7 +54,6 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
         if copy._continuous or (copy.repeat_sequence and not copy._pending.is_empty()):
           var entries: int = 1 if copy._continuous else copy._sequence_template.size()
           var period: float = entries * SimulationGrid.TICKS_PER_STEP * copy.period
-          emission_periods.append(period)
           forecast_ticks = ceili(clampf(period * 4.0, forecast_ticks, MAX_FORECAST_TICKS))
         elif not copy._pending.is_empty():
           forecast_ticks = ceili(clampf(copy._pending.size() * SimulationGrid.TICKS_PER_STEP * copy.period * 2.0,
@@ -108,86 +107,116 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
 
 func _on_detected(particle_name: String, detector_id := "") -> void:
   PARTICLES.record_detection(counts, particle_name, detector_id)
-  if event_ticks.is_empty() or event_ticks[-1] != elapsed_ticks:
-    event_ticks.append(elapsed_ticks)
-    event_counts.append({})
-  PARTICLES.record_detection(event_counts[-1], particle_name, detector_id)
 
-## Measure a repeating output cycle or fall back to a time average.
+# Stable indices, not Godot object IDs. Node identity may change when an
+# emitter creates the next particle in an otherwise identical cycle.
+func _state_ref(node: Variant, indices: Dictionary) -> int:
+  return int(indices.get(node, -1)) if is_instance_valid(node) else -1
+
+# A proof uses the exact serialized numerical state, not rounded positions
+# or merely a repeated sequence of detector outputs. Static board settings
+# are unchanged within this forecast; rail positions and all mutable
+# device and particle fields are included.
+func _cycle_state() -> PackedByteArray:
+  var buildings := shadow._active_descendants("grid_buildings")
+  var particles := shadow._particles()
+  var building_indices := {}
+  var particle_indices := {}
+  for i in range(buildings.size()): building_indices[buildings[i]] = i
+  for i in range(particles.size()): particle_indices[particles[i]] = i
+  var state: Array = [shadow._step_phase, shadow._ticks_into_step]
+  var devices: Array = []
+  for building in buildings:
+    var kind: String = building.get_meta("kind", building.get_meta("device", ""))
+    var device: Array = [kind, building.global_position, building.global_rotation]
+    if building is ParticleEmitter:
+      var pending: Array = []
+      for entry in building._pending:
+        pending.append(null if entry == null else [entry.flavour, entry.is_anti, entry.colour, entry.direction])
+      device.append_array([building._continuous, building._time_until_next,
+        building._gluon_cooldown, _state_ref(building.last_gluon, particle_indices), pending])
+    else:
+      match kind:
+        "gate": device.append(building.gate_open)
+        "pusher": device.append(building.push_up)
+        "holder": device.append(_state_ref(building.held_particle, particle_indices))
+    devices.append(device)
+  state.append(devices)
+  var bodies: Array = []
+  for particle in particles:
+    var separating: Array[int] = []
+    var gates: Array[int] = []
+    for partner in particle.separating_from:
+      var index := _state_ref(partner, particle_indices)
+      if index >= 0: separating.append(index)
+    for gate in particle.passed_gates:
+      gates.append(_state_ref(gate, building_indices))
+    var body: Array = [particle.flavour, particle.isAnti, particle.colour, particle.charge,
+      particle.mass, particle.size, particle.world_collision_radius(), particle.global_position,
+      particle.direction, particle.speed, particle.progress, particle.free_flight,
+      particle.flight_cell, particle.magnetic_exit, particle.glass_wait,
+      particle.source_normal, particle.constituents, separating, gates,
+      _state_ref(particle.source_building, building_indices),
+      _state_ref(particle.emission_source, building_indices),
+      _state_ref(particle.held_by, building_indices),
+      _state_ref(particle.released_holder, building_indices),
+      _state_ref(particle.trapped_by, particle_indices)]
+    if particle.flavour == Particle.Flavour.GLUON:
+      var gluon := particle as BOSON
+      var caught: Array[int] = []
+      for captive in gluon.caught: caught.append(_state_ref(captive, particle_indices))
+      body.append_array([gluon.trail_points, gluon.tip_stopped, gluon.pull_axis, caught])
+    bodies.append(body)
+  state.append(bodies)
+  return var_to_bytes(state)
+
+func _measure_cycle() -> bool:
+  var state := _cycle_state()
+  if state.size() > MAX_STATE_BYTES: return false
+  var hasher := HashingContext.new()
+  hasher.start(HashingContext.HASH_SHA256)
+  hasher.update(state)
+  var key := hasher.finish().hex_encode()
+  if cycle_states.has(key):
+    var earlier: Dictionary = cycle_states[key]
+    if earlier.state == state and elapsed_ticks > int(earlier.tick):
+      measured_grid_ticks = float(elapsed_ticks - int(earlier.tick)) / SimulationGrid.TICKS_PER_STEP
+      measured_counts.clear()
+      for name in counts:
+        measured_counts[name] = counts[name] - earlier.counts.get(name, 0)
+      verified_cycle = true
+      return true
+    return false
+  while not cycle_order.is_empty() and (cycle_order.size() >= MAX_CYCLE_STATES or cycle_bytes + state.size() > MAX_STATE_BYTES):
+    var removed: String = cycle_order.pop_front()
+    cycle_bytes -= cycle_states[removed].state.size()
+    cycle_states.erase(removed)
+  cycle_states[key] = {"tick": elapsed_ticks, "state": state, "counts": counts.duplicate()}
+  cycle_order.append(key)
+  cycle_bytes += state.size()
+  return false
+
+## Measure an exact state cycle, or a clearly unverified time average.
 func advance() -> bool:
-  if emission_periods.is_empty(): return true
+  if verified_cycle: return true
+  if elapsed_ticks == 0 and cycle_states.is_empty(): _measure_cycle()
   var deadline := Time.get_ticks_usec() + FRAME_BUDGET_USEC
   var midpoint := forecast_ticks >> 1
   while elapsed_ticks < forecast_ticks:
-    var boundary := mini(forecast_ticks, elapsed_ticks - elapsed_ticks % CHECK_INTERVAL + CHECK_INTERVAL)
-    if elapsed_ticks < midpoint: boundary = mini(boundary, midpoint)
-    var skipped := _skip_idle_steps(boundary - elapsed_ticks)
-    elapsed_ticks += skipped
-    if skipped == 0:
-      elapsed_ticks += 1
-      shadow.step_simulation(SimulationGrid.TICK)
-      for child in shadow.get_children():
-        if child is Particle and child.is_queued_for_deletion(): child.free()
+    elapsed_ticks += 1
+    shadow.step_simulation(SimulationGrid.TICK)
+    for child in shadow.get_children():
+      if child is Particle and child.is_queued_for_deletion(): child.free()
     if elapsed_ticks == midpoint: midpoint_counts = counts.duplicate()
-    if elapsed_ticks % CHECK_INTERVAL == 0:
+    # Sample on the same four-grid-tick phase, including rail motion.
+    # The full state (including the clock) must match exactly.
+    if elapsed_ticks % TICKS_PER_SIMULATION_STEP == 0:
       if _measure_cycle(): return true
-      var keep := MAX_CYCLE_EVENTS * CYCLE_REPEATS + 1
-      if event_ticks.size() > keep:
-        event_ticks = event_ticks.slice(-keep)
-        event_counts = event_counts.slice(-keep)
     if Time.get_ticks_usec() >= deadline and elapsed_ticks < forecast_ticks: return false
   measured_grid_ticks = float(forecast_ticks - midpoint) / SimulationGrid.TICKS_PER_STEP
-  for key in counts:
-    measured_counts[key] = counts[key] - midpoint_counts.get(key, 0)
+  for name in counts:
+    measured_counts[name] = counts[name] - midpoint_counts.get(name, 0)
   return true
-
-func _measure_cycle() -> bool:
-  var last := event_ticks.size() - 1
-  @warning_ignore("integer_division")
-  var max_events := mini(MAX_CYCLE_EVENTS, last / CYCLE_REPEATS)
-  for events_per_cycle in range(1, max_events + 1):
-    var previous := last - events_per_cycle
-    var period := event_ticks[last] - event_ticks[previous]
-    # A burst can look periodic until its first pause. Require the same emission
-    # phases and make sure the next expected detection is not already overdue.
-    if elapsed_ticks >= event_ticks[previous + 1] + period or not _emission_phases_repeat(period): continue
-    var matches := true
-    for index in range(last, last - (CYCLE_REPEATS - 1) * events_per_cycle - 1, -1):
-      var earlier := index - events_per_cycle
-      if event_ticks[index] - event_ticks[earlier] != period or event_counts[index] != event_counts[earlier]:
-        matches = false
-        break
-    if not matches: continue
-    measured_grid_ticks = float(period) / SimulationGrid.TICKS_PER_STEP
-    for index in range(previous + 1, last + 1):
-      for key in event_counts[index]:
-        measured_counts[key] = measured_counts.get(key, 0) + event_counts[index][key]
-    return true
-  return false
-
-func _emission_phases_repeat(period: int) -> bool:
-  for emission_period in emission_periods:
-    var repeats := roundf(period / emission_period)
-    if repeats < 1.0 or absf(period - repeats * emission_period) > 0.0001: return false
-  for emitter in emitters:
-    if not emitter._continuous and not emitter.repeat_sequence and not emitter._pending.is_empty(): return false
-  return true
-
-func _skip_idle_steps(remaining_ticks: int) -> int:
-  if has_rails or remaining_ticks < TICKS_PER_SIMULATION_STEP: return 0
-  var idle_steps := float(remaining_ticks) / TICKS_PER_SIMULATION_STEP
-  for emitter in emitters:
-    if is_inf(emitter._gluon_cooldown): return 0
-    if emitter._continuous or not emitter._pending.is_empty():
-      idle_steps = minf(idle_steps, (emitter._time_until_next - ParticleSimulation.EPSILON) / SimulationGrid.GRID_TICKS_PER_STEP)
-      if idle_steps < 1.0: return 0
-  var whole_steps := floori(idle_steps)
-  if not shadow._particles().is_empty(): return 0
-  var grid_ticks := whole_steps * SimulationGrid.GRID_TICKS_PER_STEP
-  for emitter in emitters:
-    if emitter._continuous or not emitter._pending.is_empty(): emitter._time_until_next -= grid_ticks
-    emitter._gluon_cooldown = maxf(0.0, emitter._gluon_cooldown - grid_ticks)
-  return whole_steps * TICKS_PER_SIMULATION_STEP
 
 func dispose() -> void:
   shadow.queue_free()

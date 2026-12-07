@@ -8,12 +8,14 @@ var target_period := 4.0
 var period := INF
 var measuring := false
 var sample_grid_ticks := 0.0
+var verified := false
 
 func _ready() -> void:
   custom_minimum_size = Vector2(36.0, TRACK_HEIGHT)
   size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-func set_period(value: float, pending: bool, ticks: float) -> void:
+func set_period(value: float, pending: bool, ticks: float, exact_cycle := false) -> void:
+  verified = exact_cycle
   sample_grid_ticks = ticks
   period = value
   measuring = pending
@@ -41,6 +43,7 @@ func describe_output() -> String:
   var heading := output_name + "\n" if not output_name.is_empty() else ""
   if sample_grid_ticks > 0.0:
     var actual := "Average: %s ticks per particle" % format_period(period) if is_finite(period) else "No sustained output"
-    return heading + actual + "\n" + requirement
+    var evidence := "Verified repeating state" if verified else "Estimated (no verified state cycle)"
+    return heading + actual + "\n" + evidence + "\n" + requirement
   if measuring: return heading + "Measuring output…\n" + requirement
   return heading + requirement

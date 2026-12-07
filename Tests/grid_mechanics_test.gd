@@ -229,6 +229,34 @@ func _rails_and_forecast() -> void:
   sim.step_simulation()
   _check(rider.position.is_equal_approx(Vector2(1, 2) * CELL), "A narrow rectangular loop should follow its perimeter.")
 
+func _forecast_cycles() -> void:
+  _new_board()
+  var emitter := _device("emitter", Vector2.ZERO, {"start_on_ready": false, "period": 2.0}) as ParticleEmitter
+  var detector := _device("detector", Vector2.RIGHT * 2.0, {"accepted": ["electron"] as Array[String]})
+  emitter.start_emitting()
+  var forecast := FORECAST.new(sim, [emitter, detector])
+  for i in range(10000):
+    if forecast.advance(): break
+  _check(forecast.verified_cycle and forecast.measured_grid_ticks > 0.0
+    and is_equal_approx(forecast.measured_grid_ticks / maxf(1.0, forecast.measured_counts.get("electron", 0)), 2.0),
+    "A repeating emitter/detector board should verify its exact two-tick output.")
+  forecast.dispose()
+
+  _new_board()
+  var gate := _device("gate", Vector2.ZERO)
+  forecast = FORECAST.new(sim, [gate])
+  var state := forecast._cycle_state()
+  forecast._measure_cycle()
+  forecast.elapsed_ticks = 60
+  forecast.shadow._active_descendants("grid_buildings")[0].gate_open = true
+  _check(forecast._cycle_state() != state and not forecast._measure_cycle(),
+    "Identical detector output does not prove a cycle when the gate state differs.")
+  forecast.elapsed_ticks = 120
+  forecast.shadow._active_descendants("grid_buildings")[0].gate_open = false
+  _check(forecast._measure_cycle() and forecast.verified_cycle,
+    "A repeat of the complete state should verify a cycle.")
+  forecast.dispose()
+
 func _reactions() -> void:
   var pion_names := ["pion_minus", "pion_zero", "pion_plus"]
   var baryon_names := ["delta_minus", "neutron", "proton", "delta_plus"]
@@ -1188,6 +1216,7 @@ func _run() -> void:
   _devices()
   _pusher_contacts()
   _rails_and_forecast()
+  _forecast_cycles()
   _reactions()
   _ordinary_fusion_speed()
   _spatial_broad_phase()
