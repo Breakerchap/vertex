@@ -916,12 +916,11 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
-    if a.isAnti and b.isAnti: return false
     var product := Particle.Flavour.PHOTON if a.isAnti != b.isAnti else Particle.Flavour.NEUTRINO
-    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO)
+    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO and not a.isAnti)
     return true
 
-  if other.is_pion() and (not neutrino.isAnti or other.flavour == Particle.Flavour.PION_ZERO):
+  if other.flavour == Particle.Flavour.PION_ZERO:
     # Pions do not recoil: only the neutrino changes trajectory.
     var at: Vector2 = contact.at_a if neutrino == a else contact.at_b
     var velocity: Vector2 = contact.velocity_a if neutrino == a else contact.velocity_b
@@ -957,12 +956,20 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
           constituents.append(Vector2i(quark_flavour, original.y))
       Particle.Flavour.PROTON: flavour = Particle.Flavour.DELTA_PLUS
       Particle.Flavour.NEUTRON: flavour = Particle.Flavour.DELTA_MINUS
+      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.PROTON
+      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.NEUTRON
       _: return false
   else:
     match flavour:
       Particle.Flavour.ELECTRON, Particle.Flavour.MUON: anti = not anti
       Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
       Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
+      Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
+        var was_positive := flavour == Particle.Flavour.PION_PLUS
+        flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
+        var quark_flavour := Particle.Flavour.DOWN if was_positive else Particle.Flavour.UP
+        for original in other.constituents:
+          constituents.append(Vector2i(quark_flavour, original.y))
       Particle.Flavour.PROTON: flavour = Particle.Flavour.NEUTRON
       Particle.Flavour.NEUTRON: flavour = Particle.Flavour.PROTON
       Particle.Flavour.DELTA_PLUS, Particle.Flavour.DELTA_MINUS:

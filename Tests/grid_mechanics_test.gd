@@ -364,10 +364,11 @@ func _neutrino_reactions() -> void:
   var conversions := {
     "neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
       "muon": ["anti_muon"], "anti_muon": ["muon"], "proton": ["neutron"], "neutron": ["proton"],
-      "delta_plus": ["positron", "proton"], "delta_minus": ["electron", "neutron"]},
+      "delta_plus": ["positron", "proton"], "delta_minus": ["electron", "neutron"],
+      "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"]},
     "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["electron"], "anti_muon": ["positron"],
       "up_r": ["up_g"], "up_g": ["up_b"], "down_b": ["down_r"], "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"],
-      "proton": ["delta_plus"], "neutron": ["delta_minus"]},
+      "proton": ["delta_plus"], "neutron": ["delta_minus"], "delta_plus": ["proton"], "delta_minus": ["neutron"]},
   }
   for name in conversions:
     for target in conversions[name]:
@@ -390,7 +391,7 @@ func _neutrino_reactions() -> void:
     var photon := _particle("photon", Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation()
     _check(sim._particles().size() == 2 and _at(neutrino, Vector2.RIGHT * 0.5) and _at(photon, Vector2.LEFT * 0.5), "%s and photons should pass through one another." % name)
-    var bounce_targets := ["pion_plus", "pion_minus", "pion_zero"] if name == "neutrino" else ["pion_zero"]
+    var bounce_targets := ["pion_zero"]
     for target in bounce_targets:
       _new_board()
       neutrino = _particle(name, Vector2.LEFT)
@@ -446,7 +447,7 @@ func _neutrino_momentum() -> void:
     "A neutrino cannot impart motion to a stationary target.")
 
 func _pair_products() -> void:
-  for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
+  for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["anti_neutrino", "anti_neutrino", "neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
     for head_on in [false, true]:
       _new_board()
       var first := _particle(reaction[0], Vector2.LEFT)
