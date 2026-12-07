@@ -29,6 +29,12 @@ func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary
   var half_height := HALF_HEIGHT * global_transform.y.length()
   var radius := particle.world_collision_radius()
   var relative := from - global_position
+  # A diagonal grid lane beside a mirror must not be absorbed solely by
+  # the artwork radius clipping its corner. Still sweep the actual body.
+  if neutral and not particle.free_flight and not motion.is_zero_approx():
+    var heading := motion.normalized()
+    if is_equal_approx(absf(heading.x), absf(heading.y)) and absf(relative.cross(heading)) >= SimulationGrid.CELL / sqrt(2.0) - FACE_EPSILON:
+      radius = 0.0
   var start := Vector2(relative.dot(tangent), relative.dot(normal))
   var move := Vector2(motion.dot(tangent), motion.dot(normal))
   var from_front := move.y > EPSILON and start.y <= FACE_EPSILON

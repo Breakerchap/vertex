@@ -557,6 +557,13 @@ func _reflectors_and_neutrino_holders() -> void:
     _check(not neutrino.is_queued_for_deletion() and neutrino.direction == Vector2.DOWN
       and neutrino.motion_position().distance_to(Vector2.DOWN * CELL) < 0.01,
       "%s should pass through the shiny side too." % name)
+  # Issue #2: the adjacent diagonal lane must miss a south-facing mirror.
+  _new_board()
+  _device("reflector", Vector2.ZERO, {"orientation": 4})
+  var grazing_pion := _particle("pion_zero", Vector2(2, 3), Vector2(-1, -1))
+  sim.step_simulation(5.0)
+  _check(not grazing_pion.is_queued_for_deletion() and grazing_pion.direction == Vector2(-1, -1),
+    "A neutral pion on an adjacent diagonal lane must miss the reflector.")
   # A rounded corner must not absorb a neutral ray aimed inside the strip.
   _new_board()
   var reflector := _device("reflector", Vector2.ZERO) as ParticleReflector
