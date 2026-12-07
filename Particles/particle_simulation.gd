@@ -988,7 +988,12 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
     var axis := _reaction_axis(contact) * (1.0 if neutrino == a else -1.0)
     _launch_pair(result, lepton, origin, momentum, axis)
   else:
-    _launch_product(result, SimulationGrid.center(origin), momentum / _momentum_mass(result))
+    # A single-product conversion occurs at the target, not at the midpoint
+    # between the two colliding hitboxes or at a snapped grid centre.
+    var target_position: Vector2 = contact.get("at_b" if other == b else "at_a", origin)
+    _launch_product(result, target_position, momentum / _momentum_mass(result))
+    # Continue moving for the unused portion of this simulation tick.
+    redirected[result] = contact.time
   particle_event.emit("fusion", origin)
   return true
 
