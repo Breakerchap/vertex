@@ -320,6 +320,26 @@ func _chronological_contacts() -> void:
   _check(electron.is_queued_for_deletion() and not gate.gate_open,
     "A particle destroyed before reaching a gate must not toggle it speculatively.")
 
+  # A neutrino converts a stationary electron, which immediately reacts
+  # with an approaching electron before this very same substep finishes.
+  _new_board()
+  var target := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
+  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var incoming := _particle("electron", Vector2.RIGHT, Vector2.LEFT)
+  neutrino.free_flight = true
+  neutrino.flight_cell = Vector2.ZERO
+  neutrino.global_position = Vector2.LEFT * (target.world_collision_radius() + neutrino.world_collision_radius() + CELL * 0.01)
+  incoming.free_flight = true
+  incoming.flight_cell = Vector2.ZERO
+  incoming.global_position = Vector2.RIGHT * (target.world_collision_radius() + incoming.world_collision_radius() + CELL * 0.025)
+  sim.step_simulation(SimulationGrid.TICK)
+  var products := sim._particles()
+  _check(products.size() == 2 and products.all(func(p: Particle) -> bool: return p.flavour == Particle.Flavour.PHOTON),
+    "Reaction products must participate in subsequent contacts within the same substep.")
+  if products.size() == 2:
+    _check(products[0].motion_position().distance_to(products[1].motion_position()) > 0.0,
+      "Products must travel for the remaining part of the substep.")
+
 func _spatial_broad_phase() -> void:
   _new_board()
   var particles: Array[Particle] = []
@@ -337,14 +357,17 @@ func _spatial_broad_phase() -> void:
   for pair in candidates: pairs[pair] = true
   _check(pairs.size() == candidates.size(), "Spatial hashing must deduplicate pairs.")
   var contacts := 0
+  var eligible := 0
   for i in range(particles.size()):
     for j in range(i + 1, particles.size()):
       if sim._passes_through(particles[i], particles[j]): continue
+      eligible += 1
       if not sim._first_contact(particles[i], particles[j], paths[particles[i]], paths[particles[j]]).is_empty():
         contacts += 1
         _check(pairs.has(Vector2i(i, j)), "Spatial hashing must retain every brute-force collision.")
   _check(contacts > 0 and candidates.size() < particles.size() * (particles.size() - 1) / 8,
     "Sparse swept paths should require far fewer candidate checks than all pairs.")
+  print("Spatial hash: %d candidate pairs vs %d eligible brute-force pairs; %d actual contacts" % [candidates.size(), eligible, contacts])
 
 func _ordinary_fusion_speed() -> void:
   _new_board()

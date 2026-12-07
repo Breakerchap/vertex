@@ -848,12 +848,26 @@ func _candidate_pairs(particles: Array[Particle], paths: Dictionary) -> Array[Ve
       buckets[cell].append(i)
   var seen := {}
   for bucket in buckets.values():
-    for index in range(bucket.size()):
-      var i: int = bucket[index]
-      for next in range(index + 1, bucket.size()):
-        var j: int = bucket[next]
+    var ordinary: Array[int] = []
+    var neutrinos: Array[int] = []
+    var w_bosons: Array[int] = []
+    for i in bucket:
+      if particles[i].is_w_boson():
+        w_bosons.append(i)
+      else:
+        ordinary.append(i)
+        if particles[i].flavour == Particle.Flavour.NEUTRINO: neutrinos.append(i)
+    # Preserve the earlier optimization for dense W fields: W/W and
+    # W/non-neutrino pairs cannot produce a solid particle contact.
+    for index in range(ordinary.size()):
+      var i := ordinary[index]
+      for next in range(index + 1, ordinary.size()):
+        var j := ordinary[next]
         if _passes_through(particles[i], particles[j]): continue
         seen[Vector2i(i, j)] = true
+    for i in w_bosons:
+      for j in neutrinos:
+        seen[Vector2i(mini(i, j), maxi(i, j))] = true
   var pairs: Array[Vector2i] = []
   pairs.assign(seen.keys())
   # The narrow phase must see the same stable pair order as the old loop,

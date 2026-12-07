@@ -92,6 +92,9 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
     if original is ParticleEmitter and is_instance_valid(original.last_gluon):
       building_copies[original].last_gluon = particle_copies.get(original.last_gluon)
   for original in particle_copies:
+    # A reflection source can be a gluon trail, not just a building.
+    if is_instance_valid(original.source_building) and particle_copies.has(original.source_building):
+      particle_copies[original].source_building = particle_copies[original.source_building]
     if original.flavour == Particle.Flavour.GLUON:
       var gluon := original as BOSON
       var trail := particle_copies[original] as BOSON
@@ -157,6 +160,7 @@ func _cycle_state() -> PackedByteArray:
       particle.flight_cell, particle.magnetic_exit, particle.glass_wait,
       particle.source_normal, particle.constituents, separating, gates,
       _state_ref(particle.source_building, building_indices),
+      _state_ref(particle.source_building, particle_indices),
       _state_ref(particle.emission_source, building_indices),
       _state_ref(particle.held_by, building_indices),
       _state_ref(particle.released_holder, building_indices),
