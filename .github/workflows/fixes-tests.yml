@@ -89,16 +89,3 @@ jobs:
           timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_editor_test.tscn 2>&1 | tee /tmp/editor.log
           grep -F "Level editor checks passed" /tmp/editor.log
           if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/editor.log; then exit 1; fi
-
-      - name: Compare failing suites with pre-architecture baseline
-        if: failure()
-        shell: bash
-        run: |
-          set -uo pipefail
-          git fetch --depth=1 origin 31ff5ba9d05d1a62283e9bdb34a71a2c8920fb17
-          git worktree add --detach /tmp/vertex-baseline FETCH_HEAD
-          godot --headless --path /tmp/vertex-baseline --import
-          echo "=== PRE-ARCHITECTURE SYNTAX BASELINE ==="
-          timeout 45s godot --headless --path /tmp/vertex-baseline --quit-after 600 res://Tests/level_syntax_test.tscn 2>&1 || true
-          echo "=== PRE-ARCHITECTURE EDITOR BASELINE ==="
-          timeout 45s godot --headless --path /tmp/vertex-baseline --quit-after 600 res://Tests/level_editor_test.tscn 2>&1 || true
