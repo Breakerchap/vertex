@@ -80,6 +80,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
     copy.source_normal = original.source_normal
     copy.emission_source = building_copies.get(original.emission_source)
     copy.held_by = building_copies.get(original.held_by)
+    copy.released_holder = building_copies.get(original.released_holder)
     if is_instance_valid(copy.held_by):
       copy.held_by.set("held_particle", copy)
     for gate in original.passed_gates:

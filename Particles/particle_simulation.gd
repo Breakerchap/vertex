@@ -292,7 +292,8 @@ func _motion_state(particle: Particle) -> Dictionary:
     "speed": particle.speed, "progress": particle.progress, "travel": particle.travel_vector(),
     "free_flight": particle.free_flight, "flight_cell": particle.flight_cell,
     "magnetic_exit": particle.magnetic_exit, "glass_wait": particle.glass_wait,
-    "held": is_instance_valid(particle.held_by), "source_building": particle.source_building,
+    "held": is_instance_valid(particle.held_by), "holder": particle.held_by,
+    "released_holder": particle.released_holder, "source_building": particle.source_building,
     "emission_source": particle.emission_source, "source_normal": particle.source_normal,
     "passed_gates": particle.passed_gates.duplicate()}
 
@@ -315,6 +316,9 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
   var motion_events := 0
   while time - used > EPSILON:
     var from := particle.motion_position()
+    if is_instance_valid(particle.released_holder):
+      if from.distance_to(particle.released_holder.global_position) > SimulationGrid.CELL * 0.75:
+        particle.released_holder = null
     motion_events += 1
     if motion_events > MAX_MOTION_EVENTS_PER_TICK:
       path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
@@ -627,6 +631,7 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
       if particle.passes_glass() and particle.speed > EPSILON:
         particle.glass_wait = 1.0
     "holder":
+      if tile == particle.released_holder: return {}
       if not is_instance_valid(tile.held_particle) or tile.held_particle.is_queued_for_deletion():
         tile.held_particle = particle
         particle.held_by = tile
@@ -974,13 +979,21 @@ func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector
   _launch_pair(quarks[0], quarks[1], at, momentum, axis)
   particle_event.emit("fusion", at)
 
+func _contact_holder(particle: Particle, leg: Dictionary) -> Node2D:
+  var state: Dictionary = leg.get("state", {})
+  return state.get("holder", particle.held_by)
+
 func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary, terminal_hits: Dictionary) -> bool:
   var neutrino := a if a.flavour == Particle.Flavour.NEUTRINO else b
   if neutrino.flavour != Particle.Flavour.NEUTRINO: return false
   var other := b if neutrino == a else a
+  var released: Node2D = _contact_holder(neutrino, contact.get("leg_a" if neutrino == a else "leg_b", {}))
+  if not is_instance_valid(released):
+    released = _contact_holder(other, contact.get("leg_a" if other == a else "leg_b", {}))
   if other.is_w_boson():
     var at: Vector2 = contact.at_b if other == b else contact.at_a
     var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
+    if is_instance_valid(released): product.released_holder = released
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
@@ -1053,6 +1066,7 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   _consume(neutrino)
   _consume(other)
   _launch_conversion(result, target_position, target_velocity, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
+  if is_instance_valid(released): result.released_holder = released
   redirected[result] = contact.time
   particle_event.emit("fusion", target_position)
   return true
@@ -1084,6 +1098,7 @@ func _launch_conversion(product: Particle, at: Vector2, velocity: Vector2, leg: 
   product.speed = product.limited_speed(pace)
   product.magnetic_exit = state.magnetic_exit
   product.glass_wait = maxf(0.0, float(state.glass_wait) - maxf(0.0, time - float(leg.start)))
+  product.released_holder = state.released_holder
   product.source_building = state.source_building
   product.source_normal = state.source_normal
   product.emission_source = state.emission_source

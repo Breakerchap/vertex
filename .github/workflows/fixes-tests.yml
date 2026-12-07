@@ -53,6 +53,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 120s godot --headless --path . res://Tests/level_solution_test.tscn 2>&1 | tee /tmp/solution.log
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_solution_test.tscn 2>&1 | tee /tmp/solution.log
           grep -F "Level solution checks passed" /tmp/solution.log
           if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/solution.log; then exit 1; fi

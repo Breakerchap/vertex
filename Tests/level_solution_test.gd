@@ -107,11 +107,11 @@ func _ready() -> void:
   dialog.open()
   var count_before: int = dialog.saves.size()
   dialog.list.select(0)
-  var filename: String = dialog.saves[0]["_local_filename"]
+  var selected_filename: String = dialog.saves[0]["_local_filename"]
   dialog._confirm_delete()
   dialog.delete_dialog.hide()
   dialog._delete_saved()
-  assert(dialog.saves.size() == count_before - 1 and not FileAccess.file_exists(directory.path_join(filename)))
+  assert(dialog.saves.size() == count_before - 1 and not FileAccess.file_exists(directory.path_join(selected_filename)))
   assert(reopened.delete_saved("../outside.solution") == ERR_INVALID_PARAMETER)
   dialog.hide()
 

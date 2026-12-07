@@ -633,12 +633,17 @@ func _reflectors_and_neutrino_holders() -> void:
   _check(reflector.sweep_for(neutron, start, motion * 0.5).is_empty(), "A neutron aimed at the shiny strip should reach it without being absorbed early.")
   var hit := reflector.sweep_for(neutron, start + motion * 0.5, motion * 0.5)
   _check(hit.get("reflective", false) and is_equal_approx(hit.get("fraction", -1.0), 1.0), "The shiny strip should reflect the neutron at the centre line.")
-  _new_board()
-  _device("pusher", Vector2.ZERO)
-  _device("reflector", Vector2.UP, {"orientation": 4})
-  var electron := _particle("electron", Vector2.LEFT)
-  sim.step_simulation()
-  _check(sim._particles().size() == 1 and electron.direction == Vector2.DOWN, "A particle pushed into a reflector should reflect on impact.")
+  for name in ["pion_zero", "electron"]:
+    _new_board()
+    _device("pusher", Vector2.ZERO)
+    _device("reflector", Vector2.UP, {"orientation": 4})
+    var particle := _particle(name, Vector2.LEFT)
+    sim.step_simulation()
+    if name == "pion_zero":
+      _check(sim._particles().size() == 1 and particle.direction == Vector2.DOWN,
+        "A neutral particle pushed into a reflector should reflect on impact.")
+    else:
+      _check(particle.is_queued_for_deletion(), "A charged particle pushed into a reflector must be absorbed.")
 
 func _muon_reaction_directions() -> void:
   _new_board()

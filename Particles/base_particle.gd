@@ -37,6 +37,8 @@ var progress := 0.0
 var magnetic_exit := Vector2.ZERO
 var glass_wait := 0.0
 var held_by: Node2D
+# A product released by a holder must clear its cell before it can be caught again.
+var released_holder: Node2D
 var trapped_by: Particle
 var emission_source: Node2D
 var source_building: Node2D
