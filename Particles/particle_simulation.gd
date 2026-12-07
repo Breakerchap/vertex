@@ -98,6 +98,9 @@ func _simulate_tick(time: float) -> void:
   _apply_w_fields(particles, time)
   var paths := {}
   var terminal_hits := {}
+  var previously_trapped := {}
+  for particle in particles:
+    if is_instance_valid(particle.trapped_by): previously_trapped[particle] = true
   var pulled_contacts := _advance_gluons(particles, time, obstacles, tiles)
   for particle in particles:
     for i in range(particle.separating_from.size() - 1, -1, -1):
@@ -105,7 +108,7 @@ func _simulate_tick(time: float) -> void:
       if not is_instance_valid(partner) or not _circles_overlap(particle, partner):
         particle.separating_from.remove_at(i)
   for particle in particles:
-    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
+    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by) and not previously_trapped.has(particle):
       paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
   var rebounds := _resolve_particle_contacts(particles, paths, terminal_hits, pulled_contacts)
   if track_particle_paths:

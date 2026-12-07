@@ -1038,7 +1038,7 @@ func _gluon_blocked_pull() -> void:
   var b := _particle("positron", Vector2.RIGHT * 2.0, Vector2.LEFT)
   gluon.trap(a)
   gluon.trap(b)
-  sim.step_simulation(0.5)
+  sim.step_simulation(0.3)
   _check(gluon.is_queued_for_deletion() and a.is_queued_for_deletion() and not b.is_queued_for_deletion()
     and b.trapped_by == null, "A blocked gluon pull must destroy the obstructed captive and release the other.")
 
