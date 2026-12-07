@@ -255,6 +255,27 @@ func _reactions() -> void:
     var products := sim._particles()
     _check(products.size() == 1 and products[0].level_particle_name() == baryon_names[ups], "Simultaneous three-colour collisions should directly form " + baryon_names[ups])
 
+func _ordinary_fusion_speed() -> void:
+  _new_board()
+  var a := _particle("up_r", Vector2.ZERO)
+  var b := _particle("down_g", Vector2.ZERO)
+  var participants: Array[Particle] = [a, b]
+  sim._bind_quarks(participants, Vector2.ZERO, Vector2.RIGHT * 0.2)
+  var pion := sim._particles()[0]
+  _check(pion.direction == Vector2.RIGHT and is_equal_approx(pion.speed, 1.0),
+    "Nonzero fusion momentum should determine direction, not reduce the product's standard speed.")
+
+  _new_board()
+  var anti := PARTICLES.instantiate(Particle.Flavour.UP, true, Particle.ColourCharge.GREEN)
+  sim.add_child(anti)
+  var neutrino := _particle("anti_neutrino", Vector2.ZERO)
+  var contact := {"at": Vector2.ZERO, "at_a": Vector2.ZERO, "at_b": Vector2.ZERO, "time": 0.0,
+    "velocity_a": Vector2.RIGHT * 1.5, "velocity_b": Vector2.UP}
+  _check(sim._neutrino_reaction(neutrino, anti, contact, {}, {}), "Antiquarks should support antineutrino colour cycling.")
+  var product := sim._particles()[0]
+  _check(product.isAnti and product.colour == Particle.ColourCharge.ANTIBLUE,
+    "Antineutrino conversion must preserve antiquark identity and cycle its anticolour.")
+
 func _mass_and_split() -> void:
   _new_board()
   var a := _particle("up_r", Vector2.LEFT)
@@ -354,7 +375,7 @@ func _muons_and_mass_speeds() -> void:
     var names: Array[String] = []
     for particle in sim._particles():
       names.append(particle.level_particle_name())
-      _check(particle.speed > 0.0 and is_equal_approx(particle.speed, particle.limited_speed(particle.speed)), "Muon reaction products should move within their mass-based speed limits.")
+      _check(is_equal_approx(particle.speed, particle.standard_speed()), "Ordinary muon reaction products should move at their standard mass-based speeds.")
     names.sort()
     _check(names == reaction[2], "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
     sim.step_simulation(0.1)
@@ -1124,6 +1145,7 @@ func _run() -> void:
   _pusher_contacts()
   _rails_and_forecast()
   _reactions()
+  _ordinary_fusion_speed()
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()

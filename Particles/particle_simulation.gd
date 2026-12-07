@@ -930,7 +930,9 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2)
   var baryons := [Particle.Flavour.DELTA_MINUS, Particle.Flavour.NEUTRON, Particle.Flavour.PROTON, Particle.Flavour.DELTA_PLUS]
   var result := PARTICLES.instantiate(pions[ups] if constituents.size() == 2 else baryons[ups])
   result.constituents = constituents
-  _launch_product(result, _safe_reaction_centre(at), momentum / _momentum_mass(result))
+  # Momentum determines direction, not ordinary travel speed. A perfectly
+  # balanced fusion is an explicit exception and can remain at rest.
+  _launch_product(result, _safe_reaction_centre(at), momentum.normalized() * result.standard_speed())
   particle_event.emit("fusion", result.global_position)
 
 func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
@@ -983,7 +985,10 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
       Particle.Flavour.ELECTRON: flavour = Particle.Flavour.MUON
       Particle.Flavour.MUON: flavour = Particle.Flavour.ELECTRON
       Particle.Flavour.UP, Particle.Flavour.DOWN:
-        colour = QUARK_COLOURS[(QUARK_COLOURS.find(colour) + 1) % QUARK_COLOURS.size()]
+        # Cycle the base colour, including antiquarks; instantiate() restores
+        # the corresponding anticolour when isAnti is true.
+        var base_colour: int = colour - 3 if colour >= Particle.ColourCharge.ANTIRED else colour
+        colour = QUARK_COLOURS[(QUARK_COLOURS.find(base_colour) + 1) % QUARK_COLOURS.size()]
       Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
         var was_positive := flavour == Particle.Flavour.PION_PLUS
         flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
@@ -1147,7 +1152,7 @@ func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, ax
   for i in range(products.size()):
     var product := products[i]
     var outward := axis.rotated(TAU * i / products.size()) * spread
-    _launch_product(product, centre, (shared + outward) / _momentum_mass(product))
+    _launch_product(product, centre, (shared + outward).normalized() * product.standard_speed())
     for previous in range(i): _keep_separating(product, products[previous])
 
 # Keep intentional grid-aligned reaction output where safe, but do not
