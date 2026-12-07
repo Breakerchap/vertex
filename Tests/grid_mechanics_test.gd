@@ -276,7 +276,7 @@ func _mass_and_split() -> void:
   a = _particle("anti_neutrino", Vector2.LEFT)
   b = _particle("anti_neutrino", Vector2.RIGHT, Vector2.LEFT)
   sim.step_simulation()
-  _check(sim._particles().size() == 2 and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT, "Two antineutrinos should use the equal-mass fallback.")
+  _check(sim._particles().size() == 2 and sim._particles().all(func(p: Particle) -> bool: return p.level_particle_name() == "neutrino"), "Two antineutrinos should produce two neutrinos.")
   _new_board()
   a = _particle("proton", Vector2.RIGHT, Vector2.LEFT)
   b = _particle("electron", Vector2.LEFT)
@@ -447,6 +447,43 @@ func _neutrino_momentum() -> void:
   _check(products.size() == 1 and products[0].level_particle_name() == "positron"
     and products[0].speed == 0.0 and products[0].direction.is_zero_approx(),
     "A neutrino cannot impart motion to a stationary target.")
+
+func _conversion_building_state() -> void:
+  for name in ["neutrino", "anti_neutrino"]:
+    _new_board()
+    var glass := _device("glass", Vector2.ZERO)
+    _particle("electron", Vector2.LEFT)
+    sim.step_simulation(1.25)
+    _particle(name, Vector2.UP, Vector2.DOWN)
+    var forecast := FORECAST.new(sim, [glass])
+    sim.step_simulation(1.75)
+    forecast.shadow.step_simulation(1.75)
+    var products := sim._particles()
+    _check(products.size() == 1 and products[0].level_particle_name() == ("positron" if name == "neutrino" else "muon")
+      and is_equal_approx(products[0].speed, 1.0) and _at(products[0], Vector2.RIGHT),
+      "A transformation in glass must finish the original delay and resume at the original speed.")
+    _check(forecast.shadow._particles().size() == 1 and _at(forecast.shadow._particles()[0], Vector2.RIGHT),
+      "Forecast and live glass transformations should agree.")
+    forecast.dispose()
+
+  _new_board()
+  _device("magnet", Vector2.ZERO)
+  var electron := _particle("electron", Vector2.LEFT)
+  sim.step_simulation(0.6)
+  var at := electron.motion_position()
+  var heading := electron.direction
+  var exit := electron.magnetic_exit
+  var state := sim._motion_state(electron)
+  var neutrino := _particle("neutrino", Vector2.DOWN)
+  var contact := {"at": at, "at_a": at, "at_b": at, "time": 0.0,
+    "velocity_a": Vector2.UP * 1.5, "velocity_b": electron.travel_vector().normalized(),
+    "leg_b": {"from": at, "start": 0.0, "state": state}}
+  _check(sim._neutrino_reaction(neutrino, electron, contact, {}, {}), "Expected a conversion inside a magnetic turn.")
+  var product := sim._particles()[0]
+  _check(product.motion_position().is_equal_approx(at) and product.direction == heading and product.magnetic_exit == exit
+    and is_equal_approx(product.speed, 1.0), "A conversion must preserve a magnetic turn already in progress without teleporting.")
+  sim.step_simulation(1.0)
+  _check(product.direction == exit and product.magnetic_exit.is_zero_approx(), "The converted particle should complete the turn once.")
 
 func _pair_products() -> void:
   for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["anti_neutrino", "anti_neutrino", "neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
@@ -1070,6 +1107,7 @@ func _run() -> void:
   _muons_and_mass_speeds()
   _neutrino_reactions()
   _neutrino_momentum()
+  _conversion_building_state()
   _neutrino_detectors()
   _pair_products()
   _reflectors_and_neutrino_holders()

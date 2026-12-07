@@ -116,8 +116,8 @@ func _simulate_tick(time: float) -> void:
     if completed_pulls.is_empty(): break
     terminal_hits.clear()
     rebounds = _resolve_particle_contacts([], {}, terminal_hits, completed_pulls)
-  for particle in particles:
-    if particle.is_queued_for_deletion() or particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.trapped_by): continue
+  for particle in _particles():
+    if particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.trapped_by): continue
     if level_bounds_enabled and not level_bounds.has_point(particle.motion_position()):
       particle_event.emit("exit", particle.motion_position())
       particle.queue_free()
@@ -128,8 +128,8 @@ func _simulate_tick(time: float) -> void:
     _ticks_into_step = (_ticks_into_step + 1) % SimulationGrid.GRID_TICKS_PER_STEP
     if not rails.is_empty():
       RAILS.advance(rails, riders)
-      for particle in particles:
-        if is_instance_valid(particle.held_by) and not particle.is_queued_for_deletion():
+      for particle in _particles():
+        if is_instance_valid(particle.held_by):
           particle.global_position = particle.held_by.global_position
           if particle.free_flight: particle.flight_cell = particle.global_position
           if particle.flavour == Particle.Flavour.GLUON:
@@ -258,6 +258,18 @@ func _finish_motion(rebounds: Dictionary, terminal_hits: Dictionary, time: float
       if not contact.is_empty(): completed_pulls.append(contact)
   return completed_pulls
 
+func _motion_state(particle: Particle) -> Dictionary:
+  return {"position": particle.global_position, "direction": particle.direction,
+    "speed": particle.speed, "progress": particle.progress, "travel": particle.travel_vector(),
+    "free_flight": particle.free_flight, "flight_cell": particle.flight_cell,
+    "magnetic_exit": particle.magnetic_exit, "glass_wait": particle.glass_wait,
+    "held": is_instance_valid(particle.held_by), "source_building": particle.source_building,
+    "emission_source": particle.emission_source, "passed_gates": particle.passed_gates.duplicate()}
+
+func _motion_leg(particle: Particle, leg: Dictionary) -> Dictionary:
+  leg.state = _motion_state(particle)
+  return leg
+
 func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], tiles: Dictionary, terminal_hits: Dictionary) -> Array[Dictionary]:
   var path: Array[Dictionary] = []
   if not particle.free_flight:
@@ -275,7 +287,7 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
     var from := particle.motion_position()
     motion_events += 1
     if motion_events > MAX_MOTION_EVENTS_PER_TICK:
-      path.append({"from": from, "to": from, "start": used, "end": time})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
     if from.distance_squared_to(magnetic_anchor) > MAGNETIC_EDGE_TOLERANCE * MAGNETIC_EDGE_TOLERANCE:
       magnetic_entries.clear()
@@ -285,7 +297,7 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       if stalled_events >= MAX_STALLED_MOTION_EVENTS:
         # Last-resort guard for degenerate geometry; finish the tick at rest
         # without discarding the particle or changing its momentum.
-        path.append({"from": from, "to": from, "start": used, "end": time})
+        path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
         break
     else:
       stalled_events = 0
@@ -296,17 +308,17 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       if not trap.is_empty():
         trap.time = used
         terminal_hits[particle] = trap
-        path.append({"from": from, "to": from, "start": used, "end": used})
+        path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": used}))
         return path
     if particle.glass_wait > EPSILON:
       var wait := minf(time - used, particle.glass_wait)
-      path.append({"from": from, "to": from, "start": used, "end": used + wait})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": used + wait}))
       particle.glass_wait -= wait
       used += wait
       continue
     var pace := 0.0 if held else particle.speed
     if pace <= EPSILON or particle.direction.is_zero_approx():
-      path.append({"from": from, "to": from, "start": used, "end": time})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
 
     var in_field := not particle.magnetic_exit.is_zero_approx()
@@ -342,8 +354,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       if hit.reflective and particle.flavour == Particle.Flavour.Z_BOSON:
         hit_time = clampf(snappedf(used + hit_time, REFLECTION_QUANTUM) - used,
           minf(hit_time, EPSILON), time - used)
-      path.append({"from": from, "to": point, "motion": travelled,
-        "start": used, "end": used + hit_time, "velocity": velocity})
+      path.append(_motion_leg(particle, {"from": from, "to": point, "motion": travelled,
+        "start": used, "end": used + hit_time, "velocity": velocity}))
       if not hit.reflective:
         hit.time = used + hit_time
         terminal_hits[particle] = hit
@@ -352,8 +364,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       used += hit_time
       continue
 
-    path.append({"from": from, "to": from + motion, "motion": motion,
-      "start": used, "end": used + duration, "velocity": velocity})
+    path.append(_motion_leg(particle, {"from": from, "to": from + motion, "motion": motion,
+      "start": used, "end": used + duration, "velocity": velocity}))
     used += duration
     if particle.free_flight:
       particle.global_position = from + motion
@@ -537,8 +549,8 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
       var hit := _world_impact(particle, from, shift, obstacles)
       var motion := shift * float(hit.get("fraction", 1.0))
       # Sweep the push at the entry time while keeping the incoming momentum.
-      path.append({"from": from, "to": from + motion, "motion": motion, "start": time, "end": time,
-        "velocity": particle.direction.normalized() * particle.speed, "push": pushed_from.size(), "pusher": tile})
+      path.append(_motion_leg(particle, {"from": from, "to": from + motion, "motion": motion, "start": time, "end": time,
+        "velocity": particle.direction.normalized() * particle.speed, "push": pushed_from.size(), "pusher": tile}))
       if not hit.is_empty():
         path.back().push_end = true
         if not hit.reflective: return hit
@@ -764,7 +776,7 @@ func _first_contact(a: Particle, b: Particle, a_path: Array, b_path: Array) -> D
       var at_b := b_start + (offset_b + motion_b * fraction)
       var contact := {"time": time, "at": (at_a + at_b) * 0.5, "at_a": at_a, "at_b": at_b,
         "velocity_a": _leg_velocity(leg_a), "velocity_b": _leg_velocity(leg_b),
-        "separation": relative + motion * fraction}
+        "separation": relative + motion * fraction, "leg_a": leg_a, "leg_b": leg_b}
       if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
         contact.reflection_time = clampf(snappedf(time, REFLECTION_QUANTUM), start, end)
       if push_a and not settled_a: contact.push_a = leg_a
@@ -912,7 +924,7 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var other := b if neutrino == a else a
   if other.is_w_boson():
     var at: Vector2 = contact.at_b if other == b else contact.at_a
-    var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a)
+    var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
@@ -981,21 +993,58 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   result.constituents = constituents
   _consume(neutrino)
   _consume(other)
-  _launch_product(result, target_position, target_velocity)
+  _launch_conversion(result, target_position, target_velocity, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
   redirected[result] = contact.time
   particle_event.emit("fusion", target_position)
   return true
 
-func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2) -> Particle:
+func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2, leg := {}, time := 0.0) -> Particle:
   var flavour := Particle.Flavour.Z_BOSON
   if not neutrino.isAnti:
     flavour = Particle.Flavour.W_MINUS if boson.flavour == Particle.Flavour.W_PLUS else Particle.Flavour.W_PLUS
   _consume(neutrino)
   _consume(boson)
   var product := PARTICLES.instantiate(flavour)
-  _launch_product(product, at, velocity)
+  _launch_conversion(product, at, velocity, leg, time)
   particle_event.emit("fusion", at)
   return product
+
+# Restore the target's exact motion state from its collision leg. A zero
+# path velocity during a glass wait is not a zero underlying particle speed.
+# Finish a magnetic turn already begun; the next magnet uses the new charge.
+func _launch_conversion(product: Particle, at: Vector2, velocity: Vector2, leg: Dictionary, time: float) -> void:
+  var state: Dictionary = leg.get("state", {})
+  if state.is_empty() or leg.has("push"):
+    _launch_product(product, at, velocity)
+    return
+  var heading: Vector2 = state.direction
+  var pace: float = state.speed
+  _launch_product(product, at, heading.normalized() * pace)
+  product.free_flight = state.free_flight
+  product.direction = heading
+  product.speed = product.limited_speed(pace)
+  product.magnetic_exit = state.magnetic_exit
+  product.glass_wait = maxf(0.0, float(state.glass_wait) - maxf(0.0, time - float(leg.start)))
+  product.source_building = state.source_building
+  product.emission_source = state.emission_source
+  product.passed_gates.assign(state.passed_gates)
+  if product.free_flight:
+    product.global_position = at
+    product.flight_cell = state.flight_cell
+    product.progress = 0.0
+  else:
+    product.global_position = state.position
+    var travel: Vector2 = state.travel
+    var displacement: Vector2 = at - Vector2(leg.from)
+    product.progress = float(state.progress)
+    if not travel.is_zero_approx():
+      product.progress += displacement.dot(travel) / travel.length_squared()
+    # Holders release their target on reaction rather than retaining a new
+    # particle or turning its temporary zero velocity into a permanent stop.
+    if state.held:
+      product.progress = 0.0
+      product.global_position = at
+  product.update_motion_offset()
 
 func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
   var muon := a if a.flavour == Particle.Flavour.MUON else b
