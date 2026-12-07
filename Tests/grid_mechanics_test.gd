@@ -364,7 +364,7 @@ func _neutrino_reactions() -> void:
   var conversions := {
     "neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
       "muon": ["anti_muon"], "anti_muon": ["muon"], "proton": ["neutron"], "neutron": ["proton"],
-      "delta_plus": ["positron", "proton"], "delta_minus": ["electron", "neutron"],
+      "delta_plus": ["delta_minus"], "delta_minus": ["delta_plus"],
       "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"]},
     "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["electron"], "anti_muon": ["positron"],
       "up_r": ["up_g"], "up_g": ["up_b"], "down_b": ["down_r"], "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"],
@@ -406,11 +406,13 @@ func _neutrino_momentum() -> void:
   # and from the collision time or hitbox geometry.
   var conversions := [
     ["neutrino", "electron", "positron", 0.8],
-    ["anti_neutrino", "electron", "muon", 0.4],
-    ["anti_neutrino", "muon", "electron", 1.0],
+    ["anti_neutrino", "electron", "muon", 0.8],
+    ["anti_neutrino", "muon", "electron", 0.8],
     ["neutrino", "up_r", "down_r", 0.8],
     ["anti_neutrino", "up_r", "up_g", 0.8],
     ["neutrino", "proton", "neutron", 0.4],
+    ["neutrino", "delta_plus", "delta_minus", 0.4],
+    ["neutrino", "delta_minus", "delta_plus", 0.4],
     ["anti_neutrino", "proton", "delta_plus", 0.4],
     ["anti_neutrino", "neutron", "delta_minus", 0.4],
     ["neutrino", "w_plus", "w_minus", 0.4],
@@ -435,7 +437,7 @@ func _neutrino_momentum() -> void:
         var products := sim._particles()
         _check(products.size() == 1 and products[0].level_particle_name() == spec[2]
           and products[0].direction.is_equal_approx(Vector2.RIGHT) and is_equal_approx(products[0].speed, spec[3]),
-          "%s + %s should retain the target momentum subject to the product speed cap." % [spec[0], spec[1]])
+          "%s + %s should retain the target velocity subject to the product speed cap." % [spec[0], spec[1]])
 
   _new_board()
   var neutrino := _particle("neutrino", Vector2.LEFT)

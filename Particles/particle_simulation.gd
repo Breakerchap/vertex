@@ -912,7 +912,7 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var other := b if neutrino == a else a
   if other.is_w_boson():
     var at: Vector2 = contact.at_b if other == b else contact.at_a
-    var product := _convert_w_boson(neutrino, other, at, _combined_momentum(a, b, contact))
+    var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a)
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
@@ -941,7 +941,6 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var anti := other.isAnti
   var colour := other.colour
   var constituents: Array[Vector2i] = []
-  var extra_lepton := false
   if neutrino.isAnti:
     match flavour:
       Particle.Flavour.ELECTRON: flavour = Particle.Flavour.MUON
@@ -972,39 +971,29 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
           constituents.append(Vector2i(quark_flavour, original.y))
       Particle.Flavour.PROTON: flavour = Particle.Flavour.NEUTRON
       Particle.Flavour.NEUTRON: flavour = Particle.Flavour.PROTON
-      Particle.Flavour.DELTA_PLUS, Particle.Flavour.DELTA_MINUS:
-        flavour = Particle.Flavour.PROTON if other.flavour == Particle.Flavour.DELTA_PLUS else Particle.Flavour.NEUTRON
-        extra_lepton = true
+      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.DELTA_MINUS
+      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.DELTA_PLUS
       _: return false
 
-  var origin := _reaction_site(neutrino, other, contact.at)
-  var momentum := _combined_momentum(a, b, contact)
-  _consume(neutrino)
-  _consume(other)
+  var target_position: Vector2 = contact.get("at_b" if other == b else "at_a", contact.at)
+  var target_velocity: Vector2 = contact.velocity_b if other == b else contact.velocity_a
   var result := PARTICLES.instantiate(flavour, anti, colour)
   result.constituents = constituents
-  if extra_lepton:
-    var lepton := PARTICLES.instantiate(Particle.Flavour.ELECTRON, other.flavour == Particle.Flavour.DELTA_PLUS)
-    var axis := _reaction_axis(contact) * (1.0 if neutrino == a else -1.0)
-    _launch_pair(result, lepton, origin, momentum, axis)
-  else:
-    # A single-product conversion occurs at the target, not at the midpoint
-    # between the two colliding hitboxes or at a snapped grid centre.
-    var target_position: Vector2 = contact.get("at_b" if other == b else "at_a", origin)
-    _launch_product(result, target_position, momentum / _momentum_mass(result))
-    # Continue moving for the unused portion of this simulation tick.
-    redirected[result] = contact.time
-  particle_event.emit("fusion", origin)
+  _consume(neutrino)
+  _consume(other)
+  _launch_product(result, target_position, target_velocity)
+  redirected[result] = contact.time
+  particle_event.emit("fusion", target_position)
   return true
 
-func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, momentum: Vector2) -> Particle:
+func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2) -> Particle:
   var flavour := Particle.Flavour.Z_BOSON
   if not neutrino.isAnti:
     flavour = Particle.Flavour.W_MINUS if boson.flavour == Particle.Flavour.W_PLUS else Particle.Flavour.W_PLUS
   _consume(neutrino)
   _consume(boson)
   var product := PARTICLES.instantiate(flavour)
-  _launch_product(product, at, momentum / _momentum_mass(product))
+  _launch_product(product, at, velocity)
   particle_event.emit("fusion", at)
   return product
 
