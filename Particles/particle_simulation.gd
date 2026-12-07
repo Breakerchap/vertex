@@ -104,12 +104,17 @@ func _simulate_tick(time: float) -> void:
     emitter.step_emission(time)
   var particles := _particles()
   _apply_w_fields(particles, time)
-  # The gluon trail/pull phase is still coupled to its existing substep
-  # solver; ordinary particles use the chronological event solver.
-  if particles.any(func(particle: Particle) -> bool: return particle.flavour == Particle.Flavour.GLUON):
-    _advance_legacy_batch(particles, time, obstacles, tiles)
-  else:
-    _advance_ordered(time, obstacles, tiles)
+  # Gluon trail geometry updates on the existing substep cadence, but
+  # completed pulls join the chronological contact queue. Ordinary
+  # collisions must not revert to the old solver on a gluon board.
+  var previously_trapped := {}
+  for particle in particles:
+    if is_instance_valid(particle.trapped_by): previously_trapped[particle] = true
+  var pulls := _advance_gluons(particles, time, obstacles, tiles)
+  var paused := {}
+  for particle in previously_trapped:
+    if not is_instance_valid(particle.trapped_by): paused[particle] = true
+  _advance_ordered(time, obstacles, tiles, pulls, paused)
   for particle in _particles():
     if particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.trapped_by): continue
     if level_bounds_enabled and not level_bounds.has_point(particle.motion_position()):
@@ -130,20 +135,16 @@ func _simulate_tick(time: float) -> void:
             (particle as BOSON).record_path([])
   simulation_stepped.emit(time / SimulationGrid.GRID_TICKS_PER_STEP)
 
-func _advance_legacy_batch(particles: Array[Particle], time: float, obstacles: Array[Node], tiles: Dictionary) -> void:
+func _advance_legacy_motion(particles: Array[Particle], time: float, obstacles: Array[Node], tiles: Dictionary, pulled_contacts: Array[Dictionary]) -> void:
   var paths := {}
   var terminal_hits := {}
-  var previously_trapped := {}
-  for particle in particles:
-    if is_instance_valid(particle.trapped_by): previously_trapped[particle] = true
-  var pulled_contacts := _advance_gluons(particles, time, obstacles, tiles)
   for particle in particles:
     for i in range(particle.separating_from.size() - 1, -1, -1):
       var partner := particle.separating_from[i]
       if not is_instance_valid(partner) or not _circles_overlap(particle, partner):
         particle.separating_from.remove_at(i)
   for particle in particles:
-    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by) and not previously_trapped.has(particle):
+    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
       paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
   var rebounds := _resolve_particle_contacts(particles, paths, terminal_hits, pulled_contacts)
   if track_particle_paths:
@@ -221,17 +222,30 @@ func _predict_motion(particles: Array[Particle], time: float, obstacles: Array[N
   return {"paths": paths, "states": final_states, "hits": terminal_hits,
     "events": events, "device_time": device_time, "contacts": contacts}
 
-func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary) -> void:
+func _relative_pulls(scheduled: Array[Dictionary], elapsed: float) -> Array[Dictionary]:
+  var contacts: Array[Dictionary] = []
+  for pull in scheduled:
+    var contact := pull.duplicate()
+    contact.time = maxf(0.0, float(pull.time) - elapsed)
+    contacts.append(contact)
+  return contacts
+
+func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, scheduled: Array[Dictionary], paused: Dictionary) -> void:
   var remaining := time
   var iterations := 0
   while remaining > EPSILON:
-    var particles := _particles()
-    if particles.is_empty(): return
+    var elapsed := time - remaining
+    var particles: Array[Particle] = []
+    for particle in _particles():
+      if particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by) and not paused.has(particle):
+        particles.append(particle)
+    if particles.is_empty() and scheduled.is_empty(): return
+    var pulls := _relative_pulls(scheduled, elapsed)
     iterations += 1
     if iterations > MAX_ORDERED_EVENTS_PER_TICK:
       # Retain a bounded fallback for degenerate, zero-time contact chains.
       push_warning("Ordered contact budget exhausted; using legacy substep for the remainder.")
-      _advance_legacy_batch(particles, remaining, obstacles, tiles)
+      _advance_legacy_motion(particles, remaining, obstacles, tiles, pulls)
       return
     for particle in particles:
       for i in range(particle.separating_from.size() - 1, -1, -1):
@@ -243,6 +257,8 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary) ->
     var paths: Dictionary = prediction.paths
     var terminal_hits: Dictionary = prediction.hits
     var contacts: Array[Dictionary] = prediction.contacts
+    contacts.append_array(pulls)
+    contacts.sort_custom(_contact_precedes)
     var device_time: float = prediction.device_time
     var first_contact := INF if contacts.is_empty() else float(contacts[0].time)
     var first_terminal := INF
@@ -275,6 +291,7 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary) ->
       if touches_device:
         contacts = []
         _collect_contacts(particles, committed_paths, contacts)
+        contacts.append_array(pulls)
         contacts.sort_custom(_contact_precedes)
         paths = committed_paths
         terminal_hits = committed_hits
@@ -297,6 +314,10 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary) ->
       else:
         break
     var redirected := _resolve_particle_contacts(particles, paths, terminal_hits, due, true)
+    # The pull's contact coordinates were calculated by the trail phase;
+    # release its captives only at that event's actual time.
+    for i in range(scheduled.size() - 1, -1, -1):
+      if float(scheduled[i].time) <= elapsed + duration + EPSILON: scheduled.remove_at(i)
     if track_particle_paths:
       for particle in paths:
         _report_particle_path(particle, paths[particle], minf(duration, redirected.get(particle, duration)))
@@ -306,14 +327,47 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary) ->
     for particle in impacted:
       if float(terminal_hits[particle].time) > duration + EPSILON: continue
       if not particle.is_queued_for_deletion() and not redirected.has(particle):
-        _settle_impact(particle, terminal_hits[particle], duration, obstacles, tiles)
+        var hit: Dictionary = terminal_hits[particle]
+        if hit.target is BOSON:
+          var trail := hit.target as BOSON
+          if trail.is_queued_for_deletion() or trail.caught.size() >= 2:
+            # A simultaneous capture may have filled the trail. Resume
+            # from the contact point and let the next event pass it.
+            _redirect_particle(particle, hit.at, particle.direction)
+          else:
+            var captives: Array[Particle] = trail.caught.duplicate()
+            captives.append(particle)
+            # Preserve the existing coupled pull trajectory, but enqueue
+            # any resulting contact instead of resolving it prematurely.
+            var pull := _settle_impact(particle, hit, remaining, obstacles, tiles)
+            if not pull.is_empty():
+              pull.time += elapsed
+              scheduled.append(pull)
+            elif trail.is_queued_for_deletion():
+              for captive in captives:
+                if not captive.is_queued_for_deletion() and not is_instance_valid(captive.trapped_by):
+                  paused[captive] = true
+        else:
+          _settle_impact(particle, hit, duration, obstacles, tiles)
         handled_terminal = true
+    # A capture at the end of the interval can generate an immediate
+    # pull contact; don't defer that event to a future substep.
+    var immediate: Array[Dictionary] = []
+    for i in range(scheduled.size() - 1, -1, -1):
+      if float(scheduled[i].time) <= elapsed + duration + EPSILON:
+        var contact := scheduled[i].duplicate()
+        contact.time = duration
+        immediate.append(contact)
+        scheduled.remove_at(i)
+    if not immediate.is_empty(): _resolve_particle_contacts([], {}, {}, immediate, true)
     remaining = maxf(0.0, remaining - duration)
     if duration <= EPSILON and redirected.is_empty() and not handled_terminal:
       # A zero-length sweep with no state change must not loop forever.
       var advance := minf(remaining, EPSILON * 2.0)
       var hits := {}
-      for particle in _particles(): _advance_particle(particle, advance, obstacles, tiles, hits)
+      for particle in particles:
+        if not particle.is_queued_for_deletion() and not is_instance_valid(particle.trapped_by):
+          _advance_particle(particle, advance, obstacles, tiles, hits)
       for particle in hits:
         if not particle.is_queued_for_deletion(): _settle_impact(particle, hits[particle], advance, obstacles, tiles)
       remaining = maxf(0.0, remaining - advance)

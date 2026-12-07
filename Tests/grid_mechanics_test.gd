@@ -289,6 +289,7 @@ func _chronological_contacts() -> void:
   for reverse in [false, true]:
     _new_board()
     var gate := _device("gate", Vector2.ZERO, {"starts_open": true})
+    if reverse: _particle("gluon", Vector2(20, 20), Vector2.ZERO, 0.0)
     var near: Particle
     var far: Particle
     if reverse:
