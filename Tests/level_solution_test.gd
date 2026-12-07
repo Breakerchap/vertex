@@ -30,7 +30,7 @@ func _ready() -> void:
   dialog.open()
   await get_tree().process_frame
   assert(dialog.size.y <= 400, "The empty-state message should not stretch the dialog before it has its final width.")
-  assert(dialog.load_button.disabled and dialog.export_button.disabled)
+  assert(dialog.load_button.disabled and dialog.export_button.disabled and dialog.delete_button.disabled)
   assert(game._place_inventory_building("filter", Vector2i(2, 2)))
   assert(game._place_inventory_building("edge_wall", Vector2i(2, 2), "N"))
   game.selected_building = game._building_at(Vector2i(2, 2))
@@ -82,6 +82,7 @@ func _ready() -> void:
   assert(FileAccess.file_exists(export_path))
   await get_tree().process_frame
   var shipped := SOLUTION.read(export_path)
+  assert(not shipped.has("_local_filename"))
   assert(shipped.name == "Magnet route" and SOLUTION.new("user://renamed.level", game.level).restore(shipped).cost == 20)
   assert(SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("5 x 5", "6 x 5"))).restore(shipped).has("error"))
   dialog._choose_file(FileDialog.FILE_MODE_OPEN_FILE)
@@ -102,6 +103,17 @@ func _ready() -> void:
   invalid = shipped.duplicate(true)
   invalid.buildings = invalid.buildings.filter(func(piece: Dictionary) -> bool: return piece.get("source", -1) != 3)
   assert(reopened.restore(invalid).has("error"), "A solution cannot omit a movable starting piece.")
+
+  dialog.open()
+  var count_before: int = dialog.saves.size()
+  dialog.list.select(0)
+  var filename: String = dialog.saves[0]["_local_filename"]
+  dialog._confirm_delete()
+  dialog.delete_dialog.hide()
+  dialog._delete_saved()
+  assert(dialog.saves.size() == count_before - 1 and not FileAccess.file_exists(directory.path_join(filename)))
+  assert(reopened.delete_saved("../outside.solution") == ERR_INVALID_PARAMETER)
+  dialog.hide()
 
   game.forecast_grid_ticks = 3.0
   game.forecast_counts = {"any@d1": 2, "any@d2": 3}

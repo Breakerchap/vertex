@@ -12,6 +12,9 @@ var list: ItemList
 var status: Label
 var load_button: Button
 var export_button: Button
+var delete_button: Button
+var delete_dialog: ConfirmationDialog
+var pending_delete := ""
 var file_dialog: FileDialog
 var saves: Array[Dictionary] = []
 var export_data: Dictionary
@@ -41,6 +44,12 @@ func configure(level_path: String, level: Dictionary, capture: Callable) -> void
   load_button = UI.button(actions, "Load", _load_saved)
   export_button = UI.button(actions, "Export…", _choose_file.bind(FileDialog.FILE_MODE_SAVE_FILE))
   UI.button(actions, "Import…", _choose_file.bind(FileDialog.FILE_MODE_OPEN_FILE))
+  delete_button = UI.button(actions, "Delete", _confirm_delete)
+  delete_dialog = ConfirmationDialog.new()
+  delete_dialog.title = "Delete solution?"
+  delete_dialog.ok_button_text = "Delete"
+  add_child(delete_dialog)
+  delete_dialog.confirmed.connect(_delete_saved)
   status = UI.label("")
   status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   status.max_lines_visible = 3
@@ -66,7 +75,7 @@ func _show() -> void:
   popup_centered_clamped(Vector2i(420, 340), 0.9)
 
 func _refresh_list() -> void:
-  saves = store.saved_solutions()
+  saves = store.saved_entries()
   list.clear()
   for index in range(saves.size()):
     var solution_name: String = saves[index].name
@@ -78,6 +87,21 @@ func _update_buttons() -> void:
   var has_selection := list.is_anything_selected()
   load_button.disabled = not has_selection
   export_button.disabled = not has_selection
+  delete_button.disabled = not has_selection
+
+func _confirm_delete() -> void:
+  if not list.is_anything_selected(): return
+  var index := list.get_selected_items()[0]
+  pending_delete = saves[index]["_local_filename"]
+  delete_dialog.dialog_text = "Permanently delete %s?" % list.get_item_text(index)
+  delete_dialog.popup_centered()
+
+func _delete_saved() -> void:
+  if pending_delete.is_empty(): return
+  var error := store.delete_saved(pending_delete)
+  pending_delete = ""
+  _refresh_list()
+  status.text = "Solution deleted." if error == OK else "Could not delete solution (%s)." % error_string(error)
 
 func _save_current() -> void:
   var data := store.capture(capture_build.call(), name_input.text)
@@ -108,7 +132,8 @@ func _choose_file(mode: FileDialog.FileMode) -> void:
   file_dialog.file_mode = mode
   if exporting:
     var index := list.get_selected_items()[0]
-    export_data = saves[index]
+    export_data = saves[index].duplicate(true)
+    export_data.erase("_local_filename")
     file_dialog.current_file = list.get_item_text(index).left(80).validate_filename() + SOLUTIONS.EXTENSION
   else:
     file_dialog.current_file = ""

@@ -46,6 +46,18 @@ func save(data: Dictionary) -> Error:
   return error
 
 func saved_solutions() -> Array[Dictionary]:
+  return _saved_solutions(false)
+
+# Local filenames are UI metadata, never included in exported solution data.
+func saved_entries() -> Array[Dictionary]:
+  return _saved_solutions(true)
+
+func delete_saved(filename: String) -> Error:
+  if filename.is_empty() or filename != filename.get_file() or not filename.ends_with(EXTENSION):
+    return ERR_INVALID_PARAMETER
+  return DirAccess.remove_absolute(directory.path_join(filename))
+
+func _saved_solutions(include_filename: bool) -> Array[Dictionary]:
   var saves: Array[Dictionary] = []
   if not DirAccess.dir_exists_absolute(directory): return saves
   var filenames := DirAccess.get_files_at(directory)
@@ -53,7 +65,9 @@ func saved_solutions() -> Array[Dictionary]:
   for filename in filenames:
     if not filename.ends_with(EXTENSION): continue
     var data := read(directory.path_join(filename))
-    if not data.has("error"): saves.append(data)
+    if not data.has("error"):
+      if include_filename: data["_local_filename"] = filename
+      saves.append(data)
   return saves
 
 static func write(path: String, data: Dictionary) -> Error:
