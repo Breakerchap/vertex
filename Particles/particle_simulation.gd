@@ -105,7 +105,7 @@ func _simulate_tick(time: float) -> void:
       if not is_instance_valid(partner) or not _circles_overlap(particle, partner):
         particle.separating_from.remove_at(i)
   for particle in particles:
-    if particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
+    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
       paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
   var rebounds := _resolve_particle_contacts(particles, paths, terminal_hits, pulled_contacts)
   if track_particle_paths:
@@ -194,9 +194,9 @@ func _advance_gluons(particles: Array[Particle], time: float, obstacles: Array[N
     if particle.flavour != Particle.Flavour.GLUON: continue
     var gluon := particle as BOSON
     gluon.prune_captives()
-    var pull := _pull_captives(gluon, time)
+    var pull := _pull_captives(gluon, time, obstacles)
     if not pull.is_empty(): pulls.append(pull)
-    gluons.append(gluon)
+    if not gluon.is_queued_for_deletion(): gluons.append(gluon)
   if gluons.is_empty(): return pulls
 
   var hits := {}
@@ -228,15 +228,41 @@ func _stops_gluon_tip(target: Node, gluon: BOSON) -> bool:
   return (target is ParticleEmitter or target.get_meta("device", "") in ["wall", "edge_wall"]
     or (target.has_method("accepts") and not target.accepts(gluon)))
 
-func _pull_captives(gluon: BOSON, time: float) -> Dictionary:
-  if not track_particle_paths or gluon.caught.size() != 2: return gluon.pull_pair(time)
+func _pull_captives(gluon: BOSON, time: float, obstacles: Array[Node]) -> Dictionary:
+  if gluon.caught.size() != 2: return {}
+  var captives: Array[Particle] = gluon.caught.duplicate()
   var starts: Array[Vector2] = []
-  for particle in gluon.caught: starts.append(particle.global_position)
+  for particle in captives: starts.append(particle.global_position)
   var contact := gluon.pull_pair(time)
+  var blocked := false
   for i in range(starts.size()):
-    var particle := gluon.caught[i]
-    var path: Array[Dictionary] = [{"from": starts[i], "to": particle.global_position, "start": 0.0, "end": time}]
-    _report_particle_path(particle, path, time)
+    var particle := captives[i]
+    var destination := particle.global_position
+    var motion := destination - starts[i]
+    var earliest := INF
+    # Pulls and the initial alignment must obey the same solid geometry as
+    # normal motion, even when a bent trail crosses an obstructed corner.
+    if particle.flavour != Particle.Flavour.NEUTRINO:
+      for obstacle in obstacles:
+        if obstacle.is_queued_for_deletion() or not _hard_blocker(obstacle): continue
+        var hit: Dictionary = obstacle.sweep(starts[i], motion, particle.world_collision_radius())
+        if not hit.is_empty(): earliest = minf(earliest, float(hit.fraction))
+    if earliest != INF:
+      destination = starts[i] + motion * earliest
+      particle.global_position = destination
+      particle.flight_cell = SimulationGrid.center(destination)
+      _consume(particle)
+      particle_event.emit("absorption", destination)
+      blocked = true
+    if track_particle_paths:
+      var path: Array[Dictionary] = [{"from": starts[i], "to": destination, "start": 0.0, "end": time}]
+      _report_particle_path(particle, path, time)
+  if blocked:
+    # A broken pull releases any surviving captive instead of leaving it
+    # attached to an invalid trail or resolving a contact through the wall.
+    gluon.release_captives()
+    gluon.queue_free()
+    return {}
   return contact
 
 func _report_particle_path(_particle: Particle, _path: Array[Dictionary], _until: float) -> void:
@@ -517,7 +543,7 @@ func _settle_impact(particle: Particle, hit: Dictionary, time: float, obstacles:
       _redirect_particle(particle, hit.at, particle.direction)
       _release_holder(gluon)
       gluon.trap(particle)
-      var contact := _pull_captives(gluon, maxf(0.0, time - elapsed))
+      var contact := _pull_captives(gluon, maxf(0.0, time - elapsed), obstacles)
       if not contact.is_empty(): contact.time += elapsed
       return contact
     if not particle.motion_position().is_equal_approx(hit.at):

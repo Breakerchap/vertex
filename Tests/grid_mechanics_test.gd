@@ -1029,6 +1029,19 @@ func _gluon_trap() -> void:
     _check(products.all(func(p: Particle) -> bool: return is_zero_approx(p.direction.x)), "A horizontal gluon collision should produce vertical photons.")
   forecast.dispose()
 
+func _gluon_blocked_pull() -> void:
+  _new_board()
+  _device("edge_wall", Vector2.ZERO)
+  var gluon := _particle("gluon", Vector2.ZERO) as BOSON
+  gluon.trail_points = PackedVector2Array([Vector2.LEFT * CELL, Vector2.RIGHT * CELL * 2.0])
+  var a := _particle("electron", Vector2.ZERO)
+  var b := _particle("positron", Vector2.RIGHT * 2.0, Vector2.LEFT)
+  gluon.trap(a)
+  gluon.trap(b)
+  sim.step_simulation(0.5)
+  _check(gluon.is_queued_for_deletion() and a.is_queued_for_deletion() and not b.is_queued_for_deletion()
+    and b.trapped_by == null, "A blocked gluon pull must destroy the obstructed captive and release the other.")
+
 func _gluon_alignment() -> void:
   _new_board()
   var gluon := _particle("gluon", Vector2.ZERO) as BOSON
@@ -1126,17 +1139,17 @@ func _run() -> void:
   _new_board()
   sim.running = true
   sim.step_simulation(1.5)
-  sim.pause_requested = true
+  sim.running = false
+  sim.cancel_pending_steps()
   for frame in range(37):
     sim._physics_process(1.0 / 60.0)
-  _check(sim.running, "A pause should wait until the end of the four-tick step.")
-  sim._physics_process(1.0 / 60.0)
-  sim._physics_process(1.0 / 60.0)
-  _check(not sim.running and sim._ticks_into_step == 0 and sim._step_phase == 0.0, "Pausing should stop on the next step boundary.")
+  _check(not sim.running and sim._ticks_into_step == 1 and is_equal_approx(sim._step_phase, 0.5),
+    "Pausing should stop immediately without advancing the simulation clock.")
   sim.request_steps(1)
   for frame in range(SimulationGrid.TICKS_PER_STEP):
     sim._physics_process(1.0 / 60.0)
-  _check(sim._ticks_into_step == 1 and not sim.running, "The step control should advance one grid tick.")
+  _check(sim._ticks_into_step == 2 and is_zero_approx(sim._step_phase) and not sim.running,
+    "The step control should advance to the next grid tick boundary.")
   _movement_and_hitboxes()
   _emitter_footprint()
   _solid_overlap_regression()
@@ -1164,6 +1177,7 @@ func _run() -> void:
   _gluon_pass_through()
   _gluon_emitter_waits_for_tail()
   _gluon_trap()
+  _gluon_blocked_pull()
   _gluon_alignment()
   _gluon_trail_bounces_and_releases()
   if is_instance_valid(sim): sim.free()
