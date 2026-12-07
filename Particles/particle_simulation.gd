@@ -264,7 +264,8 @@ func _motion_state(particle: Particle) -> Dictionary:
     "free_flight": particle.free_flight, "flight_cell": particle.flight_cell,
     "magnetic_exit": particle.magnetic_exit, "glass_wait": particle.glass_wait,
     "held": is_instance_valid(particle.held_by), "source_building": particle.source_building,
-    "emission_source": particle.emission_source, "passed_gates": particle.passed_gates.duplicate()}
+    "emission_source": particle.emission_source, "source_normal": particle.source_normal,
+    "passed_gates": particle.passed_gates.duplicate()}
 
 func _motion_leg(particle: Particle, leg: Dictionary) -> Dictionary:
   leg.state = _motion_state(particle)
@@ -378,7 +379,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
         if crossed.y != 0.0: particle.global_position.y = crossed_edge.y
         particle.flight_cell = SimulationGrid.center(particle.flight_cell + crossed * particle.direction.sign() * SimulationGrid.CELL)
         particle.source_building = null
-        particle.emission_source = null
+        # The emitter exemption ends when the particle clears its hitbox,
+        # or immediately if its direction turns back into the emitter.
         # Leaving a cell can happen while an off-grid particle still overlaps its gate.
         for i in range(particle.passed_gates.size() - 1, -1, -1):
           var gate := particle.passed_gates[i] as Node2D
@@ -431,6 +433,9 @@ func _flight_edges(particle: Particle, velocity: Vector2) -> Vector2:
 func _is_grid_heading(travel: Vector2) -> bool:
   return travel.normalized().is_equal_approx(SimulationGrid.heading(travel).normalized())
 
+func _hard_blocker(obstacle: Node) -> bool:
+  return obstacle is ParticleEmitter or obstacle.get_meta("device", "") in ["wall", "edge_wall"]
+
 func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles: Array[Node]) -> Dictionary:
   var hits_buildings := particle.flavour != Particle.Flavour.NEUTRINO and not motion.is_zero_approx()
   var z_boson := particle.flavour == Particle.Flavour.Z_BOSON
@@ -439,10 +444,25 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
     var hit := {}
     var target: Node
     for obstacle in obstacles:
-      if (obstacle == particle or obstacle == particle.source_building or obstacle == particle.emission_source
-          or obstacle.is_queued_for_deletion()): continue
+      if obstacle == particle or obstacle.is_queued_for_deletion(): continue
+      if obstacle == particle.emission_source:
+        # Only the initial outward journey may overlap its source emitter.
+        # Once clear, or once redirected back inward, it is a normal blocker.
+        var offset: Vector2 = from - obstacle.global_position
+        if offset.dot(motion) >= -EPSILON and not obstacle.sweep(from, Vector2.ZERO, particle.world_collision_radius()).is_empty():
+          continue
+        particle.emission_source = null
       var candidate: Dictionary
-      if obstacle is BOSON:
+      if _hard_blocker(obstacle) and particle.flavour != Particle.Flavour.NEUTRINO and particle.flavour != Particle.Flavour.GLUON:
+        # A product or reflected particle already inside a solid body must
+        # be destroyed, even if it is stationary or normally reflects.
+        if not obstacle.sweep(from, Vector2.ZERO, 0.0).is_empty():
+          candidate = {"fraction": 0.0, "reflective": false, "allow_z_reflection": false}
+      if not candidate.is_empty():
+        pass
+      elif obstacle == particle.source_building and motion.dot(particle.source_normal) > EPSILON:
+        continue
+      elif obstacle is BOSON:
         candidate = obstacle.sweep_trail(particle, from, motion)
       elif not hits_buildings:
         # Neutrinos ignore buildings except detectors which accept them.
@@ -521,8 +541,13 @@ func _reflect_particle(particle: Particle, at: Vector2, hit: Dictionary, incomin
     _redirect_reflection(particle, at, heading)
   else:
     _redirect_particle(particle, at, heading)
-  # Keep the emitter exemption while the particle bounces within its spawn cell.
+  # A reflection exempts only its outgoing path, not a later return.
   particle.source_building = hit.target
+  particle.source_normal = hit.normal
+  if is_instance_valid(particle.emission_source):
+    var offset: Vector2 = at - particle.emission_source.global_position
+    if offset.dot(heading) < -EPSILON:
+      particle.emission_source = null
   particle.passed_gates.clear()
 
 func _absorb_at_building(particle: Particle, hit: Dictionary) -> void:
@@ -905,7 +930,7 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2)
   var baryons := [Particle.Flavour.DELTA_MINUS, Particle.Flavour.NEUTRON, Particle.Flavour.PROTON, Particle.Flavour.DELTA_PLUS]
   var result := PARTICLES.instantiate(pions[ups] if constituents.size() == 2 else baryons[ups])
   result.constituents = constituents
-  _launch_product(result, SimulationGrid.center(at), momentum / _momentum_mass(result))
+  _launch_product(result, _safe_reaction_centre(at), momentum / _momentum_mass(result))
   particle_event.emit("fusion", result.global_position)
 
 func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
@@ -1026,6 +1051,7 @@ func _launch_conversion(product: Particle, at: Vector2, velocity: Vector2, leg: 
   product.magnetic_exit = state.magnetic_exit
   product.glass_wait = maxf(0.0, float(state.glass_wait) - maxf(0.0, time - float(leg.start)))
   product.source_building = state.source_building
+  product.source_normal = state.source_normal
   product.emission_source = state.emission_source
   product.passed_gates.assign(state.passed_gates)
   if product.free_flight:
@@ -1087,7 +1113,7 @@ func _pair_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Part
   var sideways := forward.orthogonal()
   var first := PARTICLES.instantiate(flavour, anti)
   var second := PARTICLES.instantiate(flavour, anti)
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   _launch_product(first, centre, sideways * first.speed)
   _launch_product(second, centre, -sideways * second.speed)
   _keep_separating(first, second)
@@ -1103,7 +1129,7 @@ func _launch_pair(first: Particle, second: Particle, at: Vector2, momentum: Vect
   var minimum_spread := preferred * 0.1
   var spread_squared := maxf(minimum_spread * minimum_spread, preferred * preferred - shared.length_squared())
   var sideways := forward.orthogonal() * sqrt(spread_squared)
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   _launch_product(first, centre, (shared + sideways) / _momentum_mass(first))
   _launch_product(second, centre, (shared - sideways) / _momentum_mass(second))
   _keep_separating(first, second)
@@ -1117,12 +1143,22 @@ func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, ax
   # A product can only come to rest if the two momentum magnitudes match.
   if is_equal_approx(spread, shared.length()): spread *= 1.1
   if axis.is_zero_approx(): axis = Vector2.RIGHT
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   for i in range(products.size()):
     var product := products[i]
     var outward := axis.rotated(TAU * i / products.size()) * spread
     _launch_product(product, centre, (shared + outward) / _momentum_mass(product))
     for previous in range(i): _keep_separating(product, products[previous])
+
+# Keep intentional grid-aligned reaction output where safe, but do not
+# snap across the solid geometry of an emitter or wall.
+func _safe_reaction_centre(at: Vector2) -> Vector2:
+  var centre := SimulationGrid.center(at)
+  if at.is_equal_approx(centre): return centre
+  for obstacle in _active_descendants("particle_blockers"):
+    if _hard_blocker(obstacle) and not obstacle.sweep(at, centre - at, 0.0).is_empty():
+      return at
+  return centre
 
 func _reaction_site(a: Particle, b: Particle, at: Vector2) -> Vector2:
   if is_instance_valid(a.held_by): return a.global_position

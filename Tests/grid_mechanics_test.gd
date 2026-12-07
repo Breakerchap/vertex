@@ -681,8 +681,8 @@ func _z_boson_bounces() -> void:
       if event == "reflection": reflections[0] += 1)
     var z := emitter.emit_particle(Particle.Flavour.Z_BOSON, false, Vector2.RIGHT)
     sim.step_simulation(4.0)
-    _check(reflections[0] == 1 and z.direction == Vector2.LEFT and z.motion_position().x < -CELL,
-      "A Z boson should escape its emitter after a bounce off the adjacent " + kind + ".")
+    _check(reflections[0] == 1 and z.is_queued_for_deletion(),
+      "A Z boson reflected into its source emitter by an adjacent " + kind + " must be absorbed rather than tunnel through.")
   _new_board()
   var detector := _device("detector", Vector2.ZERO)
   detector.accepted.assign(["z_boson"])
@@ -1055,6 +1055,27 @@ func _emitter_footprint() -> void:
     _check(not emitter.sweep(Vector2.ONE * (half - 0.1), Vector2.ZERO, 0.0).is_empty(),
       "An emitter should cover its square's corners at orientation %d." % orientation)
 
+func _solid_overlap_regression() -> void:
+  for kind in ["emitter", "wall", "edge_wall"]:
+    for name in ["electron", "z_boson"]:
+      _new_board()
+      var blocker := _device(kind, Vector2.ZERO)
+      if blocker is ParticleEmitter: blocker.stop_sequence()
+      # Simulate a reaction product inside a blocker, even at zero velocity.
+      var at := Vector2.RIGHT * CELL * 0.5 if kind == "edge_wall" else Vector2.ZERO
+      var spec: Array = PARTICLES.TYPES[name]
+      var product := PARTICLES.instantiate(spec[0], spec[1], spec[2])
+      sim._launch_product(product, at, Vector2.ZERO)
+      sim.step_simulation(0.1)
+      _check(product.is_queued_for_deletion(), name + " must not survive inside a " + kind + ".")
+
+  _new_board()
+  var emitter := _device("emitter", Vector2.ZERO, {"start_on_ready": false}) as ParticleEmitter
+  var emitted := emitter.emit_particle(Particle.Flavour.ELECTRON, false, Vector2.RIGHT)
+  sim.step_simulation()
+  _check(not emitted.is_queued_for_deletion() and _at(emitted, Vector2.RIGHT),
+    "The initial outward emission must remain exempt from its own emitter.")
+
 func _emitter_periods() -> void:
   for period in [0.5, 1.0, 2.0, 3.0]:
     _new_board()
@@ -1097,6 +1118,7 @@ func _run() -> void:
   _check(sim._ticks_into_step == 1 and not sim.running, "The step control should advance one grid tick.")
   _movement_and_hitboxes()
   _emitter_footprint()
+  _solid_overlap_regression()
   _emitter_periods()
   _devices()
   _pusher_contacts()

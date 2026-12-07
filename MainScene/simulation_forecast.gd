@@ -77,6 +77,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
     copy.glass_wait = original.glass_wait
     copy.constituents = original.constituents.duplicate()
     copy.source_building = building_copies.get(original.source_building)
+    copy.source_normal = original.source_normal
     copy.emission_source = building_copies.get(original.emission_source)
     copy.held_by = building_copies.get(original.held_by)
     if is_instance_valid(copy.held_by):

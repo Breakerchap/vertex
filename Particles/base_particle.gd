@@ -40,6 +40,8 @@ var held_by: Node2D
 var trapped_by: Particle
 var emission_source: Node2D
 var source_building: Node2D
+# Outgoing normal of the last reflection; never exempt an incoming path.
+var source_normal := Vector2.ZERO
 var passed_gates: Array[Node] = []
 var placeholder_label := ""
 static var _blank_textures := {}
