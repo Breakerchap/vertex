@@ -503,7 +503,7 @@ func _add_medals(rows: VBoxContainer) -> void:
     if not rule.no_buildings.is_empty():
       var names := PackedStringArray()
       for kind in rule.no_buildings: names.append(kind.capitalize())
-      var omitted := UI.label("No player-placed %s" % ", ".join(names))
+      var omitted := UI.label("No %s" % ", ".join(names))
       omitted.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
       conditions.add_child(omitted)
     if rule.hit_stars:
