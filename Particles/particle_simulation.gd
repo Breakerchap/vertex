@@ -15,6 +15,7 @@ const REFLECTION_QUANTUM := 1.0 / 2048.0
 const W_FIELD_ACCELERATION := 2.0
 const MAX_STALLED_MOTION_EVENTS := 32
 const MAX_MOTION_EVENTS_PER_TICK := 256
+const MAX_ORDERED_EVENTS_PER_TICK := 256
 const MAGNETIC_EDGE_TOLERANCE := SimulationGrid.CELL * 0.0001
 const QUARK_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]
 
@@ -31,6 +32,13 @@ var _ticks_into_step := 0
 var level_bounds_enabled := false
 var level_bounds: Rect2
 var track_particle_paths := false
+# Speculative motion is rolled back before committing the earliest event.
+var _probing_motion := false
+var _probe_devices := {}
+var _probe_events: Array[Dictionary] = []
+var _probe_device_time := INF
+var _probe_leg_start := 0.0
+var _probe_leg_duration := 0.0
 
 func _physics_process(delta: float) -> void:
   var tick_duration := 1.0 / float(Engine.physics_ticks_per_second)
@@ -96,28 +104,19 @@ func _simulate_tick(time: float) -> void:
     emitter.step_emission(time)
   var particles := _particles()
   _apply_w_fields(particles, time)
-  var paths := {}
-  var terminal_hits := {}
-  var pulled_contacts := _advance_gluons(particles, time, obstacles, tiles)
+  # Gluon trail geometry updates on the existing substep cadence, but
+  # completed pulls join the chronological contact queue. Ordinary
+  # collisions must not revert to the old solver on a gluon board.
+  var previously_trapped := {}
   for particle in particles:
-    for i in range(particle.separating_from.size() - 1, -1, -1):
-      var partner := particle.separating_from[i]
-      if not is_instance_valid(partner) or not _circles_overlap(particle, partner):
-        particle.separating_from.remove_at(i)
-  for particle in particles:
-    if particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
-      paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
-  var rebounds := _resolve_particle_contacts(particles, paths, terminal_hits, pulled_contacts)
-  if track_particle_paths:
-    for particle in paths:
-      _report_particle_path(particle, paths[particle], rebounds.get(particle, time))
-  while true:
-    var completed_pulls := _finish_motion(rebounds, terminal_hits, time, obstacles, tiles)
-    if completed_pulls.is_empty(): break
-    terminal_hits.clear()
-    rebounds = _resolve_particle_contacts([], {}, terminal_hits, completed_pulls)
-  for particle in particles:
-    if particle.is_queued_for_deletion() or particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.trapped_by): continue
+    if is_instance_valid(particle.trapped_by): previously_trapped[particle] = true
+  var pulls := _advance_gluons(particles, time, obstacles, tiles)
+  var paused := {}
+  for particle in previously_trapped:
+    if not is_instance_valid(particle.trapped_by): paused[particle] = true
+  _advance_ordered(time, obstacles, tiles, pulls, paused)
+  for particle in _particles():
+    if particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.trapped_by): continue
     if level_bounds_enabled and not level_bounds.has_point(particle.motion_position()):
       particle_event.emit("exit", particle.motion_position())
       particle.queue_free()
@@ -128,13 +127,250 @@ func _simulate_tick(time: float) -> void:
     _ticks_into_step = (_ticks_into_step + 1) % SimulationGrid.GRID_TICKS_PER_STEP
     if not rails.is_empty():
       RAILS.advance(rails, riders)
-      for particle in particles:
-        if is_instance_valid(particle.held_by) and not particle.is_queued_for_deletion():
+      for particle in _particles():
+        if is_instance_valid(particle.held_by):
           particle.global_position = particle.held_by.global_position
           if particle.free_flight: particle.flight_cell = particle.global_position
           if particle.flavour == Particle.Flavour.GLUON:
             (particle as BOSON).record_path([])
   simulation_stepped.emit(time / SimulationGrid.GRID_TICKS_PER_STEP)
+
+func _advance_legacy_motion(particles: Array[Particle], time: float, obstacles: Array[Node], tiles: Dictionary, pulled_contacts: Array[Dictionary]) -> void:
+  var paths := {}
+  var terminal_hits := {}
+  for particle in particles:
+    for i in range(particle.separating_from.size() - 1, -1, -1):
+      var partner := particle.separating_from[i]
+      if not is_instance_valid(partner) or not _circles_overlap(particle, partner):
+        particle.separating_from.remove_at(i)
+  for particle in particles:
+    if not particle.is_queued_for_deletion() and particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by):
+      paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
+  var rebounds := _resolve_particle_contacts(particles, paths, terminal_hits, pulled_contacts)
+  if track_particle_paths:
+    for particle in paths:
+      _report_particle_path(particle, paths[particle], rebounds.get(particle, time))
+  while true:
+    var completed_pulls := _finish_motion(rebounds, terminal_hits, time, obstacles, tiles)
+    if completed_pulls.is_empty(): break
+    terminal_hits.clear()
+    rebounds = _resolve_particle_contacts([], {}, terminal_hits, completed_pulls)
+
+# Mutable devices are journalled on first access during a speculative path.
+# No speculative detection or gameplay signal is emitted.
+func _probe_device(device: Node, time: float) -> void:
+  if not _probing_motion: return
+  _probe_device_time = minf(_probe_device_time, time)
+  if _probe_devices.has(device): return
+  match device.get_meta("device", ""):
+    "gate": _probe_devices[device] = ["gate_open", device.gate_open]
+    "pusher": _probe_devices[device] = ["push_up", device.push_up]
+    "holder": _probe_devices[device] = ["held_particle", device.held_particle]
+
+func _motion_event(kind: String, at: Vector2, time: float) -> void:
+  if _probing_motion:
+    _probe_events.append({"kind": kind, "at": at, "time": time})
+  else:
+    particle_event.emit(kind, at)
+
+func _restore_motion_state(particle: Particle, state: Dictionary) -> void:
+  particle.free_flight = state.free_flight
+  particle.global_position = state.position
+  particle.direction = state.direction
+  particle.speed = state.speed
+  particle.progress = state.progress
+  particle.flight_cell = state.flight_cell
+  particle.magnetic_exit = state.magnetic_exit
+  particle.glass_wait = state.glass_wait
+  particle.held_by = state.holder
+  particle.released_holder = state.released_holder
+  particle.source_building = state.source_building
+  particle.emission_source = state.emission_source
+  particle.source_normal = state.source_normal
+  particle.passed_gates.assign(state.passed_gates)
+  particle.update_motion_offset()
+
+func _predict_motion(particles: Array[Particle], time: float, obstacles: Array[Node], tiles: Dictionary) -> Dictionary:
+  var paths := {}
+  var final_states := {}
+  var terminal_hits := {}
+  var events: Array[Dictionary] = []
+  var device_time := INF
+  for particle in particles:
+    var before := _motion_state(particle)
+    _probe_devices.clear()
+    _probe_events.clear()
+    _probe_device_time = INF
+    _probe_leg_start = 0.0
+    _probe_leg_duration = 0.0
+    _probing_motion = true
+    paths[particle] = _advance_particle(particle, time, obstacles, tiles, terminal_hits)
+    _probing_motion = false
+    final_states[particle] = _motion_state(particle)
+    events.append_array(_probe_events)
+    device_time = minf(device_time, _probe_device_time)
+    for device in _probe_devices:
+      var previous: Array = _probe_devices[device]
+      device.set(previous[0], previous[1])
+      device.queue_redraw()
+    _restore_motion_state(particle, before)
+  _probe_devices.clear()
+  _probe_events.clear()
+  var contacts: Array[Dictionary] = []
+  _collect_contacts(particles, paths, contacts)
+  contacts.sort_custom(_contact_precedes)
+  return {"paths": paths, "states": final_states, "hits": terminal_hits,
+    "events": events, "device_time": device_time, "contacts": contacts}
+
+func _relative_pulls(scheduled: Array[Dictionary], elapsed: float) -> Array[Dictionary]:
+  var contacts: Array[Dictionary] = []
+  for pull in scheduled:
+    var contact := pull.duplicate()
+    contact.time = maxf(0.0, float(pull.time) - elapsed)
+    contacts.append(contact)
+  return contacts
+
+func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, scheduled: Array[Dictionary], paused: Dictionary) -> void:
+  var remaining := time
+  var iterations := 0
+  while remaining > EPSILON:
+    var elapsed := time - remaining
+    var particles: Array[Particle] = []
+    for particle in _particles():
+      if particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by) and not paused.has(particle):
+        particles.append(particle)
+    if particles.is_empty() and scheduled.is_empty(): return
+    var pulls := _relative_pulls(scheduled, elapsed)
+    iterations += 1
+    if iterations > MAX_ORDERED_EVENTS_PER_TICK:
+      # Retain a bounded fallback for degenerate, zero-time contact chains.
+      push_warning("Ordered contact budget exhausted; using legacy substep for the remainder.")
+      _advance_legacy_motion(particles, remaining, obstacles, tiles, pulls)
+      return
+    for particle in particles:
+      for i in range(particle.separating_from.size() - 1, -1, -1):
+        var partner := particle.separating_from[i]
+        if not is_instance_valid(partner) or partner.is_queued_for_deletion() or not _circles_overlap(particle, partner):
+          particle.separating_from.remove_at(i)
+
+    var prediction := _predict_motion(particles, remaining, obstacles, tiles)
+    var paths: Dictionary = prediction.paths
+    var terminal_hits: Dictionary = prediction.hits
+    var contacts: Array[Dictionary] = prediction.contacts
+    contacts.append_array(pulls)
+    contacts.sort_custom(_contact_precedes)
+    var device_time: float = prediction.device_time
+    var first_contact := INF if contacts.is_empty() else float(contacts[0].time)
+    var first_terminal := INF
+    for hit in terminal_hits.values():
+      first_terminal = minf(first_terminal, float(hit.time))
+    var boundary := minf(remaining, minf(device_time, minf(first_contact, first_terminal)))
+    var touches_device := device_time <= boundary + EPSILON
+    var duration := boundary
+    # A sweep ending exactly at a boundary can miss it by a floating-point
+    # ulp. Allow only a simulation-epsilon tie window for mutable devices.
+    if touches_device:
+      duration = minf(remaining, maxf(boundary + EPSILON * 2.0, EPSILON * 2.0))
+
+    if not touches_device and boundary >= remaining - EPSILON:
+      # Common path: there are no earlier shared-state changes. Commit
+      # the cached final motion without integrating all particles twice.
+      for particle in particles:
+        _restore_motion_state(particle, prediction.states[particle])
+      var events: Array[Dictionary] = prediction.events
+      events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
+      for event in events: particle_event.emit(event.kind, event.at)
+      duration = remaining
+    elif duration > EPSILON:
+      # Replay only as far as the first event, in stable particle order.
+      # Predictions made against a different gate/holder state are discarded.
+      var committed_paths := {}
+      var committed_hits := {}
+      for particle in particles:
+        committed_paths[particle] = _advance_particle(particle, duration, obstacles, tiles, committed_hits)
+      if touches_device:
+        contacts = []
+        _collect_contacts(particles, committed_paths, contacts)
+        contacts.append_array(pulls)
+        contacts.sort_custom(_contact_precedes)
+        paths = committed_paths
+        terminal_hits = committed_hits
+      else:
+        # Retain exact contact coordinates from the full sweep: a shortened
+        # sweep may miss a contact by one ulp at its final endpoint.
+        var predicted_hits := terminal_hits
+        terminal_hits = committed_hits
+        for particle in predicted_hits:
+          if float(predicted_hits[particle].time) <= boundary + EPSILON and not terminal_hits.has(particle):
+            terminal_hits[particle] = predicted_hits[particle]
+    else:
+      # A contact at time zero must be resolved without advancing the clock.
+      duration = 0.0
+
+    var due: Array[Dictionary] = []
+    for contact in contacts:
+      if float(contact.time) <= duration + EPSILON:
+        due.append(contact)
+      else:
+        break
+    var redirected := _resolve_particle_contacts(particles, paths, terminal_hits, due, true)
+    # The pull's contact coordinates were calculated by the trail phase;
+    # release its captives only at that event's actual time.
+    for i in range(scheduled.size() - 1, -1, -1):
+      if float(scheduled[i].time) <= elapsed + duration + EPSILON: scheduled.remove_at(i)
+    if track_particle_paths:
+      for particle in paths:
+        _report_particle_path(particle, paths[particle], minf(duration, redirected.get(particle, duration)))
+    var impacted := terminal_hits.keys()
+    impacted.sort_custom(func(a: Particle, b: Particle) -> bool: return terminal_hits[a].time < terminal_hits[b].time)
+    var handled_terminal := false
+    for particle in impacted:
+      if float(terminal_hits[particle].time) > duration + EPSILON: continue
+      if not particle.is_queued_for_deletion() and not redirected.has(particle):
+        var hit: Dictionary = terminal_hits[particle]
+        if hit.target is BOSON:
+          var trail := hit.target as BOSON
+          if trail.is_queued_for_deletion() or trail.caught.size() >= 2:
+            # A simultaneous capture may have filled the trail. Resume
+            # from the contact point and let the next event pass it.
+            _redirect_particle(particle, hit.at, particle.direction)
+          else:
+            var captives: Array[Particle] = trail.caught.duplicate()
+            captives.append(particle)
+            # Preserve the existing coupled pull trajectory, but enqueue
+            # any resulting contact instead of resolving it prematurely.
+            var pull := _settle_impact(particle, hit, remaining, obstacles, tiles)
+            if not pull.is_empty():
+              pull.time += elapsed
+              scheduled.append(pull)
+            elif trail.is_queued_for_deletion():
+              for captive in captives:
+                if not captive.is_queued_for_deletion() and not is_instance_valid(captive.trapped_by):
+                  paused[captive] = true
+        else:
+          _settle_impact(particle, hit, duration, obstacles, tiles)
+        handled_terminal = true
+    # A capture at the end of the interval can generate an immediate
+    # pull contact; don't defer that event to a future substep.
+    var immediate: Array[Dictionary] = []
+    for i in range(scheduled.size() - 1, -1, -1):
+      if float(scheduled[i].time) <= elapsed + duration + EPSILON:
+        var contact := scheduled[i].duplicate()
+        contact.time = duration
+        immediate.append(contact)
+        scheduled.remove_at(i)
+    if not immediate.is_empty(): _resolve_particle_contacts([], {}, {}, immediate, true)
+    remaining = maxf(0.0, remaining - duration)
+    if duration <= EPSILON and redirected.is_empty() and not handled_terminal:
+      # A zero-length sweep with no state change must not loop forever.
+      var advance := minf(remaining, EPSILON * 2.0)
+      var hits := {}
+      for particle in particles:
+        if not particle.is_queued_for_deletion() and not is_instance_valid(particle.trapped_by):
+          _advance_particle(particle, advance, obstacles, tiles, hits)
+      for particle in hits:
+        if not particle.is_queued_for_deletion(): _settle_impact(particle, hits[particle], advance, obstacles, tiles)
+      remaining = maxf(0.0, remaining - advance)
 
 func _apply_w_fields(particles: Array[Particle], time: float) -> void:
   var radius := W_BOSON.FIELD_RADIUS
@@ -194,9 +430,9 @@ func _advance_gluons(particles: Array[Particle], time: float, obstacles: Array[N
     if particle.flavour != Particle.Flavour.GLUON: continue
     var gluon := particle as BOSON
     gluon.prune_captives()
-    var pull := _pull_captives(gluon, time)
+    var pull := _pull_captives(gluon, time, obstacles)
     if not pull.is_empty(): pulls.append(pull)
-    gluons.append(gluon)
+    if not gluon.is_queued_for_deletion(): gluons.append(gluon)
   if gluons.is_empty(): return pulls
 
   var hits := {}
@@ -228,15 +464,41 @@ func _stops_gluon_tip(target: Node, gluon: BOSON) -> bool:
   return (target is ParticleEmitter or target.get_meta("device", "") in ["wall", "edge_wall"]
     or (target.has_method("accepts") and not target.accepts(gluon)))
 
-func _pull_captives(gluon: BOSON, time: float) -> Dictionary:
-  if not track_particle_paths or gluon.caught.size() != 2: return gluon.pull_pair(time)
+func _pull_captives(gluon: BOSON, time: float, obstacles: Array[Node]) -> Dictionary:
+  if gluon.caught.size() != 2: return {}
+  var captives: Array[Particle] = gluon.caught.duplicate()
   var starts: Array[Vector2] = []
-  for particle in gluon.caught: starts.append(particle.global_position)
+  for particle in captives: starts.append(particle.global_position)
   var contact := gluon.pull_pair(time)
+  var blocked := false
   for i in range(starts.size()):
-    var particle := gluon.caught[i]
-    var path: Array[Dictionary] = [{"from": starts[i], "to": particle.global_position, "start": 0.0, "end": time}]
-    _report_particle_path(particle, path, time)
+    var particle := captives[i]
+    var destination := particle.global_position
+    var motion := destination - starts[i]
+    var earliest := INF
+    # Pulls and the initial alignment must obey the same solid geometry as
+    # normal motion, even when a bent trail crosses an obstructed corner.
+    if particle.flavour != Particle.Flavour.NEUTRINO:
+      for obstacle in obstacles:
+        if obstacle.is_queued_for_deletion() or not _hard_blocker(obstacle): continue
+        var hit: Dictionary = obstacle.sweep(starts[i], motion, particle.world_collision_radius())
+        if not hit.is_empty(): earliest = minf(earliest, float(hit.fraction))
+    if earliest != INF:
+      destination = starts[i] + motion * earliest
+      particle.global_position = destination
+      particle.flight_cell = SimulationGrid.center(destination)
+      _consume(particle)
+      particle_event.emit("absorption", destination)
+      blocked = true
+    if track_particle_paths:
+      var path: Array[Dictionary] = [{"from": starts[i], "to": destination, "start": 0.0, "end": time}]
+      _report_particle_path(particle, path, time)
+  if blocked:
+    # A broken pull releases any surviving captive instead of leaving it
+    # attached to an invalid trail or resolving a contact through the wall.
+    gluon.release_captives()
+    gluon.queue_free()
+    return {}
   return contact
 
 func _report_particle_path(_particle: Particle, _path: Array[Dictionary], _until: float) -> void:
@@ -258,6 +520,20 @@ func _finish_motion(rebounds: Dictionary, terminal_hits: Dictionary, time: float
       if not contact.is_empty(): completed_pulls.append(contact)
   return completed_pulls
 
+func _motion_state(particle: Particle) -> Dictionary:
+  return {"position": particle.global_position, "direction": particle.direction,
+    "speed": particle.speed, "progress": particle.progress, "travel": particle.travel_vector(),
+    "free_flight": particle.free_flight, "flight_cell": particle.flight_cell,
+    "magnetic_exit": particle.magnetic_exit, "glass_wait": particle.glass_wait,
+    "held": is_instance_valid(particle.held_by), "holder": particle.held_by,
+    "released_holder": particle.released_holder, "source_building": particle.source_building,
+    "emission_source": particle.emission_source, "source_normal": particle.source_normal,
+    "passed_gates": particle.passed_gates.duplicate()}
+
+func _motion_leg(particle: Particle, leg: Dictionary) -> Dictionary:
+  leg.state = _motion_state(particle)
+  return leg
+
 func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], tiles: Dictionary, terminal_hits: Dictionary) -> Array[Dictionary]:
   var path: Array[Dictionary] = []
   if not particle.free_flight:
@@ -273,9 +549,12 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
   var motion_events := 0
   while time - used > EPSILON:
     var from := particle.motion_position()
+    if is_instance_valid(particle.released_holder):
+      if from.distance_to(particle.released_holder.global_position) > SimulationGrid.CELL * 0.75:
+        particle.released_holder = null
     motion_events += 1
     if motion_events > MAX_MOTION_EVENTS_PER_TICK:
-      path.append({"from": from, "to": from, "start": used, "end": time})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
     if from.distance_squared_to(magnetic_anchor) > MAGNETIC_EDGE_TOLERANCE * MAGNETIC_EDGE_TOLERANCE:
       magnetic_entries.clear()
@@ -285,28 +564,30 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       if stalled_events >= MAX_STALLED_MOTION_EVENTS:
         # Last-resort guard for degenerate geometry; finish the tick at rest
         # without discarding the particle or changing its momentum.
-        path.append({"from": from, "to": from, "start": used, "end": time})
+        path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
         break
     else:
       stalled_events = 0
     previous_used = used
     var held := is_instance_valid(particle.held_by)
     if held or particle.glass_wait > EPSILON or particle.speed <= EPSILON or particle.direction.is_zero_approx():
+      _probe_leg_start = used
+      _probe_leg_duration = 0.0
       var trap := _world_impact(particle, from, Vector2.ZERO, obstacles)
       if not trap.is_empty():
         trap.time = used
         terminal_hits[particle] = trap
-        path.append({"from": from, "to": from, "start": used, "end": used})
+        path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": used}))
         return path
     if particle.glass_wait > EPSILON:
       var wait := minf(time - used, particle.glass_wait)
-      path.append({"from": from, "to": from, "start": used, "end": used + wait})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": used + wait}))
       particle.glass_wait -= wait
       used += wait
       continue
     var pace := 0.0 if held else particle.speed
     if pace <= EPSILON or particle.direction.is_zero_approx():
-      path.append({"from": from, "to": from, "start": used, "end": time})
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
 
     var in_field := not particle.magnetic_exit.is_zero_approx()
@@ -319,7 +600,7 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
           particle.global_position = destination
           particle.magnetic_exit = field.exit_heading(particle.direction, particle.charge)
           particle.progress = 0.0
-          particle_event.emit("field", from)
+          _motion_event("field", from, used)
           continue
         segment_end = 0.5
 
@@ -334,6 +615,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       flight_boundary = minf(flight_edges.x, flight_edges.y)
       duration = minf(time - used, flight_boundary)
     var motion := travel * (progress_per_tick * duration)
+    _probe_leg_start = used
+    _probe_leg_duration = duration
     var hit := _world_impact(particle, from, motion, obstacles)
     if not hit.is_empty():
       var hit_time: float = duration * hit.fraction
@@ -342,8 +625,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       if hit.reflective and particle.flavour == Particle.Flavour.Z_BOSON:
         hit_time = clampf(snappedf(used + hit_time, REFLECTION_QUANTUM) - used,
           minf(hit_time, EPSILON), time - used)
-      path.append({"from": from, "to": point, "motion": travelled,
-        "start": used, "end": used + hit_time, "velocity": velocity})
+      path.append(_motion_leg(particle, {"from": from, "to": point, "motion": travelled,
+        "start": used, "end": used + hit_time, "velocity": velocity}))
       if not hit.reflective:
         hit.time = used + hit_time
         terminal_hits[particle] = hit
@@ -352,8 +635,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       used += hit_time
       continue
 
-    path.append({"from": from, "to": from + motion, "motion": motion,
-      "start": used, "end": used + duration, "velocity": velocity})
+    path.append(_motion_leg(particle, {"from": from, "to": from + motion, "motion": motion,
+      "start": used, "end": used + duration, "velocity": velocity}))
     used += duration
     if particle.free_flight:
       particle.global_position = from + motion
@@ -366,7 +649,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
         if crossed.y != 0.0: particle.global_position.y = crossed_edge.y
         particle.flight_cell = SimulationGrid.center(particle.flight_cell + crossed * particle.direction.sign() * SimulationGrid.CELL)
         particle.source_building = null
-        particle.emission_source = null
+        # The emitter exemption ends when the particle clears its hitbox,
+        # or immediately if its direction turns back into the emitter.
         # Leaving a cell can happen while an off-grid particle still overlaps its gate.
         for i in range(particle.passed_gates.size() - 1, -1, -1):
           var gate := particle.passed_gates[i] as Node2D
@@ -419,6 +703,9 @@ func _flight_edges(particle: Particle, velocity: Vector2) -> Vector2:
 func _is_grid_heading(travel: Vector2) -> bool:
   return travel.normalized().is_equal_approx(SimulationGrid.heading(travel).normalized())
 
+func _hard_blocker(obstacle: Node) -> bool:
+  return obstacle is ParticleEmitter or obstacle.get_meta("device", "") in ["wall", "edge_wall"]
+
 func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles: Array[Node]) -> Dictionary:
   var hits_buildings := particle.flavour != Particle.Flavour.NEUTRINO and not motion.is_zero_approx()
   var z_boson := particle.flavour == Particle.Flavour.Z_BOSON
@@ -427,10 +714,25 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
     var hit := {}
     var target: Node
     for obstacle in obstacles:
-      if (obstacle == particle or obstacle == particle.source_building or obstacle == particle.emission_source
-          or obstacle.is_queued_for_deletion()): continue
+      if obstacle == particle or obstacle.is_queued_for_deletion(): continue
+      if obstacle == particle.emission_source:
+        # Only the initial outward journey may overlap its source emitter.
+        # Once clear, or once redirected back inward, it is a normal blocker.
+        var offset: Vector2 = from - obstacle.global_position
+        if offset.dot(motion) >= -EPSILON and not obstacle.sweep(from, Vector2.ZERO, particle.world_collision_radius()).is_empty():
+          continue
+        particle.emission_source = null
       var candidate: Dictionary
-      if obstacle is BOSON:
+      if _hard_blocker(obstacle) and particle.flavour != Particle.Flavour.NEUTRINO and particle.flavour != Particle.Flavour.GLUON:
+        # A product or reflected particle already inside a solid body must
+        # be destroyed, even if it is stationary or normally reflects.
+        if not obstacle.sweep(from, Vector2.ZERO, 0.0).is_empty():
+          candidate = {"fraction": 0.0, "reflective": false, "allow_z_reflection": false}
+      if not candidate.is_empty():
+        pass
+      elif obstacle == particle.source_building and motion.dot(particle.source_normal) > EPSILON:
+        continue
+      elif obstacle is BOSON:
         candidate = obstacle.sweep_trail(particle, from, motion)
       elif not hits_buildings:
         # Neutrinos ignore buildings except detectors which accept them.
@@ -451,11 +753,12 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
     if hit.is_empty() or (not edge.is_empty() and edge.fraction < hit.fraction): return edge
     var at := from + motion * float(hit.fraction)
     if target.get_meta("device", "") == "gate":
+      _probe_device(target, _probe_leg_start + _probe_leg_duration * float(hit.fraction))
       if target.hit_gate(particle, from, motion): continue
     hit.target = target
     hit.at = at
     if hit.reflective:
-      particle_event.emit("reflection", at)
+      _motion_event("reflection", at, _probe_leg_start + _probe_leg_duration * float(hit.fraction))
     return hit
   return {}
 
@@ -485,7 +788,7 @@ func _settle_impact(particle: Particle, hit: Dictionary, time: float, obstacles:
       _redirect_particle(particle, hit.at, particle.direction)
       _release_holder(gluon)
       gluon.trap(particle)
-      var contact := _pull_captives(gluon, maxf(0.0, time - elapsed))
+      var contact := _pull_captives(gluon, maxf(0.0, time - elapsed), obstacles)
       if not contact.is_empty(): contact.time += elapsed
       return contact
     if not particle.motion_position().is_equal_approx(hit.at):
@@ -509,8 +812,13 @@ func _reflect_particle(particle: Particle, at: Vector2, hit: Dictionary, incomin
     _redirect_reflection(particle, at, heading)
   else:
     _redirect_particle(particle, at, heading)
-  # Keep the emitter exemption while the particle bounces within its spawn cell.
+  # A reflection exempts only its outgoing path, not a later return.
   particle.source_building = hit.target
+  particle.source_normal = hit.normal
+  if is_instance_valid(particle.emission_source):
+    var offset: Vector2 = at - particle.emission_source.global_position
+    if offset.dot(heading) < -EPSILON:
+      particle.emission_source = null
   particle.passed_gates.clear()
 
 func _absorb_at_building(particle: Particle, hit: Dictionary) -> void:
@@ -532,13 +840,16 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
       return {"target": tile, "at": particle.motion_position(), "activate_pusher": true}
     var pushed_from := {}
     while device == "pusher" and not pushed_from.has(tile):
+      _probe_device(tile, time)
       var shift: Vector2 = tile.next_push()
       var from := particle.global_position
+      _probe_leg_start = time
+      _probe_leg_duration = 0.0
       var hit := _world_impact(particle, from, shift, obstacles)
       var motion := shift * float(hit.get("fraction", 1.0))
       # Sweep the push at the entry time while keeping the incoming momentum.
-      path.append({"from": from, "to": from + motion, "motion": motion, "start": time, "end": time,
-        "velocity": particle.direction.normalized() * particle.speed, "push": pushed_from.size(), "pusher": tile})
+      path.append(_motion_leg(particle, {"from": from, "to": from + motion, "motion": motion, "start": time, "end": time,
+        "velocity": particle.direction.normalized() * particle.speed, "push": pushed_from.size(), "pusher": tile}))
       if not hit.is_empty():
         path.back().push_end = true
         if not hit.reflective: return hit
@@ -555,42 +866,84 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
     allow_magnetic_turn = true
   if allow_magnetic_turn and tile.is_in_group("magnetic_fields") and particle.charge != 0:
     particle.direction = tile.exit_heading(particle.direction, particle.charge, particle.free_flight)
-    particle_event.emit("field", particle.global_position)
+    _motion_event("field", particle.global_position, time)
   match device:
     "glass":
       if particle.passes_glass() and particle.speed > EPSILON:
         particle.glass_wait = 1.0
     "holder":
+      if tile == particle.released_holder: return {}
       if not is_instance_valid(tile.held_particle) or tile.held_particle.is_queued_for_deletion():
+        _probe_device(tile, time)
         tile.held_particle = particle
         particle.held_by = tile
         particle.global_position = tile.global_position
   return {}
 
-func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, terminal_hits: Dictionary,
-    contacts: Array[Dictionary]) -> Dictionary:
-  # W bosons only collide with neutrinos. Avoid visiting all W/W and W/other
-  # pairs (which can dominate a board with magnetically circulating W bosons).
-  var all_indices: Array[int] = []
-  var non_w_indices: Array[int] = []
-  var neutrino_indices: Array[int] = []
+# Broad phase: hash every swept segment's radius-expanded AABB into grid
+# cells. Including all legs (pushes, bounces, waits) avoids missing contacts
+# even if a particle crosses a bucket boundary between samples.
+func _candidate_pairs(particles: Array[Particle], paths: Dictionary) -> Array[Vector2i]:
+  var buckets := {}
   for i in range(particles.size()):
     var particle := particles[i]
     if not paths.has(particle): continue
-    all_indices.append(i)
-    if not particle.is_w_boson(): non_w_indices.append(i)
-    if particle.flavour == Particle.Flavour.NEUTRINO: neutrino_indices.append(i)
-  for i in all_indices:
-    var a := particles[i]
-    var candidates := all_indices if a.flavour == Particle.Flavour.NEUTRINO else (neutrino_indices if a.is_w_boson() else non_w_indices)
-    for index in range(candidates.bsearch(i + 1), candidates.size()):
-      var b := particles[candidates[index]]
-      if b in a.separating_from or _passes_through(a, b): continue
-      var contact := _first_contact(a, b, paths[a], paths[b])
-      if not contact.is_empty():
-        contact.a = a
-        contact.b = b
-        contacts.append(contact)
+    var radius := particle.world_collision_radius()
+    var cells := {}
+    for leg in paths[particle]:
+      var bounds := Rect2(leg.from, Vector2.ZERO).expand(leg.to).grow(radius + EPSILON)
+      var low := Vector2i((bounds.position / SimulationGrid.CELL).floor())
+      var high := Vector2i((bounds.end / SimulationGrid.CELL).floor())
+      for x in range(low.x, high.x + 1):
+        for y in range(low.y, high.y + 1):
+          cells[Vector2i(x, y)] = true
+    for cell in cells:
+      if not buckets.has(cell): buckets[cell] = []
+      buckets[cell].append(i)
+  var seen := {}
+  for bucket in buckets.values():
+    var ordinary: Array[int] = []
+    var neutrinos: Array[int] = []
+    var w_bosons: Array[int] = []
+    for i in bucket:
+      if particles[i].is_w_boson():
+        w_bosons.append(i)
+      else:
+        ordinary.append(i)
+        if particles[i].flavour == Particle.Flavour.NEUTRINO: neutrinos.append(i)
+    # Preserve the earlier optimization for dense W fields: W/W and
+    # W/non-neutrino pairs cannot produce a solid particle contact.
+    for index in range(ordinary.size()):
+      var i := ordinary[index]
+      for next in range(index + 1, ordinary.size()):
+        var j := ordinary[next]
+        if _passes_through(particles[i], particles[j]): continue
+        seen[Vector2i(i, j)] = true
+    for i in w_bosons:
+      for j in neutrinos:
+        seen[Vector2i(mini(i, j), maxi(i, j))] = true
+  var pairs: Array[Vector2i] = []
+  pairs.assign(seen.keys())
+  # The narrow phase must see the same stable pair order as the old loop,
+  # regardless of which bucket produced a candidate first.
+  pairs.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x or (a.x == b.x and a.y < b.y))
+  return pairs
+
+func _collect_contacts(particles: Array[Particle], paths: Dictionary, contacts: Array[Dictionary]) -> void:
+  for pair in _candidate_pairs(particles, paths):
+    var a := particles[pair.x]
+    var b := particles[pair.y]
+    if b in a.separating_from or _passes_through(a, b): continue
+    var contact := _first_contact(a, b, paths[a], paths[b])
+    if not contact.is_empty():
+      contact.a = a
+      contact.b = b
+      contact.pair_order = pair
+      contacts.append(contact)
+
+func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, terminal_hits: Dictionary,
+    contacts: Array[Dictionary], precomputed := false) -> Dictionary:
+  if not precomputed: _collect_contacts(particles, paths, contacts)
   contacts.sort_custom(_contact_precedes)
   var redirected := {}
   var push_contacts: Array[Dictionary] = []
@@ -719,7 +1072,10 @@ func _reaction_axis(contact: Dictionary) -> Vector2:
 func _contact_precedes(a: Dictionary, b: Dictionary) -> bool:
   if a.time != b.time: return a.time < b.time
   if a.get("push", -1) != b.get("push", -1): return a.get("push", -1) < b.get("push", -1)
-  return a.get("push_fraction", -1.0) < b.get("push_fraction", -1.0)
+  if a.get("push_fraction", -1.0) != b.get("push_fraction", -1.0): return a.get("push_fraction", -1.0) < b.get("push_fraction", -1.0)
+  var first: Vector2i = a.get("pair_order", Vector2i(-1, -1))
+  var second: Vector2i = b.get("pair_order", Vector2i(-1, -1))
+  return first.x < second.x or (first.x == second.x and first.y < second.y)
 
 func _first_contact(a: Particle, b: Particle, a_path: Array, b_path: Array) -> Dictionary:
   var radius := a.world_collision_radius() + b.world_collision_radius()
@@ -764,7 +1120,7 @@ func _first_contact(a: Particle, b: Particle, a_path: Array, b_path: Array) -> D
       var at_b := b_start + (offset_b + motion_b * fraction)
       var contact := {"time": time, "at": (at_a + at_b) * 0.5, "at_a": at_a, "at_b": at_b,
         "velocity_a": _leg_velocity(leg_a), "velocity_b": _leg_velocity(leg_b),
-        "separation": relative + motion * fraction}
+        "separation": relative + motion * fraction, "leg_a": leg_a, "leg_b": leg_b}
       if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
         contact.reflection_time = clampf(snappedf(time, REFLECTION_QUANTUM), start, end)
       if push_a and not settled_a: contact.push_a = leg_a
@@ -817,6 +1173,7 @@ func _overlaps_at(at: Vector2, radius: float, particle: Particle, path: Array, t
 func _release_holder(particle: Particle) -> void:
   if is_instance_valid(particle.held_by):
     if particle.held_by.get("held_particle") == particle:
+      _probe_device(particle.held_by, _probe_leg_start)
       particle.held_by.set("held_particle", null)
     particle.held_by = null
 
@@ -893,7 +1250,9 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2)
   var baryons := [Particle.Flavour.DELTA_MINUS, Particle.Flavour.NEUTRON, Particle.Flavour.PROTON, Particle.Flavour.DELTA_PLUS]
   var result := PARTICLES.instantiate(pions[ups] if constituents.size() == 2 else baryons[ups])
   result.constituents = constituents
-  _launch_product(result, SimulationGrid.center(at), momentum / _momentum_mass(result))
+  # Momentum determines direction, not ordinary travel speed. A perfectly
+  # balanced fusion is an explicit exception and can remain at rest.
+  _launch_product(result, _safe_reaction_centre(at), momentum.normalized() * result.standard_speed())
   particle_event.emit("fusion", result.global_position)
 
 func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
@@ -906,22 +1265,29 @@ func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector
   _launch_pair(quarks[0], quarks[1], at, momentum, axis)
   particle_event.emit("fusion", at)
 
+func _contact_holder(particle: Particle, leg: Dictionary) -> Node2D:
+  var state: Dictionary = leg.get("state", {})
+  return state.get("holder", particle.held_by)
+
 func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary, terminal_hits: Dictionary) -> bool:
   var neutrino := a if a.flavour == Particle.Flavour.NEUTRINO else b
   if neutrino.flavour != Particle.Flavour.NEUTRINO: return false
   var other := b if neutrino == a else a
+  var released: Node2D = _contact_holder(neutrino, contact.get("leg_a" if neutrino == a else "leg_b", {}))
+  if not is_instance_valid(released):
+    released = _contact_holder(other, contact.get("leg_a" if other == a else "leg_b", {}))
   if other.is_w_boson():
     var at: Vector2 = contact.at_b if other == b else contact.at_a
-    var product := _convert_w_boson(neutrino, other, at, _combined_momentum(a, b, contact))
+    var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
+    if is_instance_valid(released): product.released_holder = released
     redirected[product] = contact.time
     return true
   if other.flavour == Particle.Flavour.NEUTRINO:
-    if a.isAnti and b.isAnti: return false
     var product := Particle.Flavour.PHOTON if a.isAnti != b.isAnti else Particle.Flavour.NEUTRINO
-    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO)
+    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO and not a.isAnti)
     return true
 
-  if other.is_pion() and (not neutrino.isAnti or other.flavour == Particle.Flavour.PION_ZERO):
+  if other.flavour == Particle.Flavour.PION_ZERO:
     # Pions do not recoil: only the neutrino changes trajectory.
     var at: Vector2 = contact.at_a if neutrino == a else contact.at_b
     var velocity: Vector2 = contact.velocity_a if neutrino == a else contact.velocity_b
@@ -942,13 +1308,15 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var anti := other.isAnti
   var colour := other.colour
   var constituents: Array[Vector2i] = []
-  var extra_lepton := false
   if neutrino.isAnti:
     match flavour:
       Particle.Flavour.ELECTRON: flavour = Particle.Flavour.MUON
       Particle.Flavour.MUON: flavour = Particle.Flavour.ELECTRON
       Particle.Flavour.UP, Particle.Flavour.DOWN:
-        colour = QUARK_COLOURS[(QUARK_COLOURS.find(colour) + 1) % QUARK_COLOURS.size()]
+        # Cycle the base colour, including antiquarks; instantiate() restores
+        # the corresponding anticolour when isAnti is true.
+        var base_colour: int = colour - 3 if colour >= Particle.ColourCharge.ANTIRED else colour
+        colour = QUARK_COLOURS[(QUARK_COLOURS.find(base_colour) + 1) % QUARK_COLOURS.size()]
       Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
         var was_positive := flavour == Particle.Flavour.PION_PLUS
         flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
@@ -957,44 +1325,87 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
           constituents.append(Vector2i(quark_flavour, original.y))
       Particle.Flavour.PROTON: flavour = Particle.Flavour.DELTA_PLUS
       Particle.Flavour.NEUTRON: flavour = Particle.Flavour.DELTA_MINUS
+      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.PROTON
+      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.NEUTRON
       _: return false
   else:
     match flavour:
       Particle.Flavour.ELECTRON, Particle.Flavour.MUON: anti = not anti
       Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
       Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
+      Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
+        var was_positive := flavour == Particle.Flavour.PION_PLUS
+        flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
+        var quark_flavour := Particle.Flavour.DOWN if was_positive else Particle.Flavour.UP
+        for original in other.constituents:
+          constituents.append(Vector2i(quark_flavour, original.y))
       Particle.Flavour.PROTON: flavour = Particle.Flavour.NEUTRON
       Particle.Flavour.NEUTRON: flavour = Particle.Flavour.PROTON
-      Particle.Flavour.DELTA_PLUS, Particle.Flavour.DELTA_MINUS:
-        flavour = Particle.Flavour.PROTON if other.flavour == Particle.Flavour.DELTA_PLUS else Particle.Flavour.NEUTRON
-        extra_lepton = true
+      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.DELTA_MINUS
+      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.DELTA_PLUS
       _: return false
 
-  var origin := _reaction_site(neutrino, other, contact.at)
-  var momentum := _combined_momentum(a, b, contact)
-  _consume(neutrino)
-  _consume(other)
+  var target_position: Vector2 = contact.get("at_b" if other == b else "at_a", contact.at)
+  var target_velocity: Vector2 = contact.velocity_b if other == b else contact.velocity_a
   var result := PARTICLES.instantiate(flavour, anti, colour)
   result.constituents = constituents
-  if extra_lepton:
-    var lepton := PARTICLES.instantiate(Particle.Flavour.ELECTRON, other.flavour == Particle.Flavour.DELTA_PLUS)
-    var axis := _reaction_axis(contact) * (1.0 if neutrino == a else -1.0)
-    _launch_pair(result, lepton, origin, momentum, axis)
-  else:
-    _launch_product(result, SimulationGrid.center(origin), momentum / _momentum_mass(result))
-  particle_event.emit("fusion", origin)
+  _consume(neutrino)
+  _consume(other)
+  _launch_conversion(result, target_position, target_velocity, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
+  if is_instance_valid(released): result.released_holder = released
+  redirected[result] = contact.time
+  particle_event.emit("fusion", target_position)
   return true
 
-func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, momentum: Vector2) -> Particle:
+func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2, leg := {}, time := 0.0) -> Particle:
   var flavour := Particle.Flavour.Z_BOSON
   if not neutrino.isAnti:
     flavour = Particle.Flavour.W_MINUS if boson.flavour == Particle.Flavour.W_PLUS else Particle.Flavour.W_PLUS
   _consume(neutrino)
   _consume(boson)
   var product := PARTICLES.instantiate(flavour)
-  _launch_product(product, at, momentum / _momentum_mass(product))
+  _launch_conversion(product, at, velocity, leg, time)
   particle_event.emit("fusion", at)
   return product
+
+# Restore the target's exact motion state from its collision leg. A zero
+# path velocity during a glass wait is not a zero underlying particle speed.
+# Finish a magnetic turn already begun; the next magnet uses the new charge.
+func _launch_conversion(product: Particle, at: Vector2, velocity: Vector2, leg: Dictionary, time: float) -> void:
+  var state: Dictionary = leg.get("state", {})
+  if state.is_empty() or leg.has("push"):
+    _launch_product(product, at, velocity)
+    return
+  var heading: Vector2 = state.direction
+  var pace: float = state.speed
+  _launch_product(product, at, heading.normalized() * pace)
+  product.free_flight = state.free_flight
+  product.direction = heading
+  product.speed = product.limited_speed(pace)
+  product.magnetic_exit = state.magnetic_exit
+  product.glass_wait = maxf(0.0, float(state.glass_wait) - maxf(0.0, time - float(leg.start)))
+  product.released_holder = state.released_holder
+  product.source_building = state.source_building
+  product.source_normal = state.source_normal
+  product.emission_source = state.emission_source
+  product.passed_gates.assign(state.passed_gates)
+  if product.free_flight:
+    product.global_position = at
+    product.flight_cell = state.flight_cell
+    product.progress = 0.0
+  else:
+    product.global_position = state.position
+    var travel: Vector2 = state.travel
+    var displacement: Vector2 = at - Vector2(leg.from)
+    product.progress = float(state.progress)
+    if not travel.is_zero_approx():
+      product.progress += displacement.dot(travel) / travel.length_squared()
+    # Holders release their target on reaction rather than retaining a new
+    # particle or turning its temporary zero velocity into a permanent stop.
+    if state.held:
+      product.progress = 0.0
+      product.global_position = at
+  product.update_motion_offset()
 
 func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
   var muon := a if a.flavour == Particle.Flavour.MUON else b
@@ -1037,7 +1448,7 @@ func _pair_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Part
   var sideways := forward.orthogonal()
   var first := PARTICLES.instantiate(flavour, anti)
   var second := PARTICLES.instantiate(flavour, anti)
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   _launch_product(first, centre, sideways * first.speed)
   _launch_product(second, centre, -sideways * second.speed)
   _keep_separating(first, second)
@@ -1053,7 +1464,7 @@ func _launch_pair(first: Particle, second: Particle, at: Vector2, momentum: Vect
   var minimum_spread := preferred * 0.1
   var spread_squared := maxf(minimum_spread * minimum_spread, preferred * preferred - shared.length_squared())
   var sideways := forward.orthogonal() * sqrt(spread_squared)
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   _launch_product(first, centre, (shared + sideways) / _momentum_mass(first))
   _launch_product(second, centre, (shared - sideways) / _momentum_mass(second))
   _keep_separating(first, second)
@@ -1067,12 +1478,22 @@ func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, ax
   # A product can only come to rest if the two momentum magnitudes match.
   if is_equal_approx(spread, shared.length()): spread *= 1.1
   if axis.is_zero_approx(): axis = Vector2.RIGHT
-  var centre := SimulationGrid.center(at)
+  var centre := _safe_reaction_centre(at)
   for i in range(products.size()):
     var product := products[i]
     var outward := axis.rotated(TAU * i / products.size()) * spread
-    _launch_product(product, centre, (shared + outward) / _momentum_mass(product))
+    _launch_product(product, centre, (shared + outward).normalized() * product.standard_speed())
     for previous in range(i): _keep_separating(product, products[previous])
+
+# Keep intentional grid-aligned reaction output where safe, but do not
+# snap across the solid geometry of an emitter or wall.
+func _safe_reaction_centre(at: Vector2) -> Vector2:
+  var centre := SimulationGrid.center(at)
+  if at.is_equal_approx(centre): return centre
+  for obstacle in _active_descendants("particle_blockers"):
+    if _hard_blocker(obstacle) and not obstacle.sweep(at, centre - at, 0.0).is_empty():
+      return at
+  return centre
 
 func _reaction_site(a: Particle, b: Particle, at: Vector2) -> Vector2:
   if is_instance_valid(a.held_by): return a.global_position

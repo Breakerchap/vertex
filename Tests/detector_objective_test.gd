@@ -51,6 +51,10 @@ func _check_game() -> void:
   game.forecast_counts["photon@a"] = 2
   game._refresh_output()
   game._update_clear(false)
+  assert(game.output_rows[0].meter.period == 4.0 and "throughput" not in game.earned_medals, "An unverified estimate cannot award an output medal.")
+  game.forecast_verified = true
+  game._refresh_output()
+  game._update_clear(false)
   assert(game.output_rows[0].meter.period == 4.0 and "throughput" in game.earned_medals)
   assert("star" not in game.earned_medals)
   game.forecast_counts["electron@a"] = 4

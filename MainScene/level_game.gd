@@ -87,6 +87,7 @@ var next_forecast_at := 0.0
 var forecast: FORECAST
 var forecast_counts: Dictionary = {}
 var forecast_grid_ticks := 0.0
+var forecast_verified := false
 var earned_medals: Array[String] = []
 var medal_icons := {}
 var star_hits := {}
@@ -702,9 +703,21 @@ func _screen_to_world(screen_position: Vector2) -> Vector2:
   return get_canvas_transform().affine_inverse() * screen_position
 
 func is_board_pointer(screen_position: Vector2) -> bool:
-  if level.is_empty() or not _board_view().has_point(screen_position): return false
-  var controls: Control = editor_tool_panel if editor_preview else game_sidebar
-  return not is_instance_valid(controls) or not controls.is_visible_in_tree() or not controls.get_global_rect().has_point(screen_position)
+  if level.is_empty() or not get_viewport_rect().has_point(screen_position): return false
+  # Camera fitting reserves entire strips for the HUD, but input only needs
+  # to reserve the actual interactive panels. A zoomed board can extend
+  # into the empty space beside the toolbar and behind the level title.
+  var controls: Array[Control] = [$SimulationControls/Panel]
+  if editor_preview:
+    if not _board_view().has_point(screen_position) and screen_position.y >= _board_view().end.y: return false
+    controls.append(editor_tool_panel)
+  else:
+    controls.append(hud_panel)
+    controls.append(game_sidebar)
+  for control in controls:
+    if is_instance_valid(control) and control.is_visible_in_tree() and control.get_global_rect().has_point(screen_position):
+      return false
+  return true
 
 func _world_to_cell(world_position: Vector2) -> Vector2i:
   var point := world_position / CELL
@@ -1119,11 +1132,11 @@ func _update_hud_actions() -> void:
 func _refresh_output() -> void:
   for row in output_rows:
     var period := _output_period(row.key, row.combination)
-    row.meter.set_period(period, forecast != null, forecast_grid_ticks)
+    row.meter.set_period(period, forecast != null, forecast_grid_ticks, forecast_verified)
     var value: String = row.requirement
     if forecast_grid_ticks > 0.0:
       var actual := OUTPUT_METER.format_period(period) if is_finite(period) else "—"
-      value = "%s / %s" % [actual, row.requirement]
+      value = "%s%s / %s" % ["" if forecast_verified or not is_finite(period) else "≈", actual, row.requirement]
     row.caption.text = value
     var tooltip: String = row.meter.describe_output()
     row.name_label.tooltip_text = tooltip
@@ -1233,6 +1246,7 @@ func _clear_stats() -> void:
   next_forecast_at = 0.0
   forecast_counts.clear()
   forecast_grid_ticks = 0.0
+  forecast_verified = false
   total_counts.clear()
   _refresh_clear_progress()
   elapsed = 0.0
@@ -1265,11 +1279,11 @@ func _update_clear(first_detection: bool) -> void:
   var previous_count := earned_medals.size()
   if first_detection and cost <= level.medals.cost: earned_medals.append("cost")
   var throughput: Dictionary = level.get("throughput_rule", {"periods": {"any": level.medals.throughput}})
-  if "throughput" not in earned_medals and _meets_output(throughput.periods, forecast_counts, forecast_grid_ticks, throughput.get("combinations", {})):
+  if forecast_verified and "throughput" not in earned_medals and _meets_output(throughput.periods, forecast_counts, forecast_grid_ticks, throughput.get("combinations", {})):
     earned_medals.append("throughput")
   if "star" not in earned_medals:
     for rule in level.medals.star:
-      if _meets_build_conditions(rule) and _meets_output(rule.periods, forecast_counts, forecast_grid_ticks, rule.get("combinations", {})):
+      if (rule.periods.is_empty() or forecast_verified) and _meets_build_conditions(rule) and _meets_output(rule.periods, forecast_counts, forecast_grid_ticks, rule.get("combinations", {})):
         earned_medals.append("star")
         break
   if first_detection or previous_count != earned_medals.size(): _save_run_progress()
@@ -1287,6 +1301,7 @@ func _process(_delta: float) -> void:
   if forecast == null or not forecast.advance(): return
   forecast_counts = forecast.measured_counts
   forecast_grid_ticks = forecast.measured_grid_ticks
+  forecast_verified = forecast.verified_cycle
   _cancel_forecast()
   next_forecast_at = elapsed + FORECAST_REFRESH_STEPS
   _refresh_output()
@@ -1333,7 +1348,10 @@ func _update_results() -> void:
     var period := _output_period(kind)
     if is_finite(period): stats += " · %s ticks/particle" % OUTPUT_METER.format_period(period)
     elif forecast_grid_ticks > 0.0: stats += " · No sustained output"
-  results_text.text = "%d of 3 medals earned\nBuild cost $%d\n%s" % [earned_medals.size(), cost, stats]
+  var verification := "Measuring throughput…"
+  if forecast_grid_ticks > 0.0:
+    verification = "Verified repeating simulation" if forecast_verified else "Estimated throughput (unverified; output medals require a verified cycle)"
+  results_text.text = "%d of 3 medals earned\nBuild cost $%d\n%s\n%s" % [earned_medals.size(), cost, verification, stats]
 
 func _report_particle_path(particle: Particle, path: Array[Dictionary], until: float) -> void:
   if star_hits.size() == level.stars.size(): return

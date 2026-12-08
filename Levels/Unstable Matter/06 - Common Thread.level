@@ -1,0 +1,20 @@
+title: 06 - Common Thread;
+order: 6;
+10 x 10;
+
+throughput_medal: { period = 2.0 };
+cost_medal: { 60 };
+star_medal: {photon @a: period = 16; photon @b: period = 16; photon @c: period = 16; photon @d: period = 16; cost: 105 };
+
+emitter: { x = 1, y = 3, N, [gluon], period = 6.0 }
+emitter: { x = 3, y = 9, S, [muon], period = 8.0, fixed = pr }
+emitter: { x = 6, y = 0, N, [anti_muon], period = 8.0, fixed = pr }
+
+detector: { x = 4, y = 9, [photon], fixed = p, id = a }
+detector: { x = 9, y = 4, [photon], fixed = p, id = b }
+detector: { x = 5, y = 0, [photon], fixed = p, id = c }
+
+detector: { x = 0, y = 5, [photon], fixed = p, id = d }
+clear: {a AND b AND c AND d };
+
+inventory: { reflector = 16};

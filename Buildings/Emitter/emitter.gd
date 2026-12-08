@@ -124,6 +124,10 @@ func _step_scheduled_emission(ticks: float) -> void:
         _pending = _sequence_template.duplicate()
     _time_until_next += period
   _time_until_next -= ticks
+  # Avoid unbounded round-off drift for periods aligned with the simulation
+  # clock. This normalizes the actual timer, not the forecast's comparison.
+  var aligned := snappedf(_time_until_next, SimulationGrid.TICK)
+  if absf(_time_until_next - aligned) <= 0.000000001: _time_until_next = aligned
 
 func _gluon_emission_blocked(flavour: Particle.Flavour) -> bool:
   return flavour == Particle.Flavour.GLUON and (_gluon_cooldown > 0.000001 or _last_gluon_covers_front())

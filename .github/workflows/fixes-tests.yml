@@ -1,0 +1,91 @@
+name: Vertex regression tests
+
+on:
+  push:
+    branches: [fixes]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vertex-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: "4.7.2"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fL --retry 3 "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          godot --version
+      - name: Import resources
+        run: godot --headless --path . --import
+      - name: Run grid mechanics
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path . --script res://Tests/grid_mechanics_test.gd 2>&1 | tee /tmp/grid.log
+          grep -F "Grid mechanics checks passed" /tmp/grid.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/grid.log; then exit 1; fi
+      - name: Run particle scene checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path . --script res://Tests/particle_scene_test.gd 2>&1 | tee /tmp/particle.log
+          grep -F "Particle scene checks passed" /tmp/particle.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/particle.log; then exit 1; fi
+      - name: Run solution checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_solution_test.tscn 2>&1 | tee /tmp/solution.log
+          grep -F "Level solution checks passed" /tmp/solution.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/solution.log; then exit 1; fi
+
+      - name: Run detector objective checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/detector_objective_test.tscn 2>&1 | tee /tmp/detector.log
+          grep -F "Detector objective checks passed" /tmp/detector.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/detector.log; then exit 1; fi
+      - name: Run magnetic system checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path . --script res://Tests/magnetic_system_test.gd 2>&1 | tee /tmp/magnetic.log
+          grep -F "Magnetic system checks passed" /tmp/magnetic.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/magnetic.log; then exit 1; fi
+      - name: Run level syntax checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_syntax_test.tscn 2>&1 | tee /tmp/syntax.log
+          grep -F "Level syntax checks passed" /tmp/syntax.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/syntax.log; then exit 1; fi
+      - name: Run level editor checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_editor_test.tscn 2>&1 | tee /tmp/editor.log
+          grep -F "Level editor checks passed" /tmp/editor.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/editor.log; then exit 1; fi
