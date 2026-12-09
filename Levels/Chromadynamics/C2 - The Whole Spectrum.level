@@ -1,6 +1,6 @@
 title: C2 - The Whole Spectrum;
 order: 17;
-17 x 12;
+19 x 14;
 
 throughput_medal: {any: period=1.0;
     any@d1: period=22;
@@ -26,22 +26,22 @@ star_medal: {any@d1: period=40/3;
     any@d9: period=40/3;
     cost: 800};
 
-detector: {x=0, y=0, [delta_plus], fixed=p, id=d1};
-detector: {x=2, y=0, [proton], fixed=p, id=d2};
-detector: {x=4, y=0, [pion_plus], fixed=p, id=d3};
-detector: {x=6, y=0, [up_r OR up_g OR up_b], fixed=p, id=d4};
-detector: {x=8, y=0, [pion_zero], fixed=p, id=d5};
-detector: {x=10, y=0, [neutron], fixed=p, id=d6};
-detector: {x=12, y=0, [down_r OR down_g OR down_b], fixed=p, id=d7};
-detector: {x=14, y=0, [pion_minus], fixed=p, id=d8};
-detector: {x=16, y=0, [delta_minus], fixed=p, id=d9};
+detector: {x=1, y=0, [delta_plus], fixed=p, id=d1};
+detector: {x=3, y=0, [proton], fixed=p, id=d2};
+detector: {x=5, y=0, [pion_plus], fixed=p, id=d3};
+detector: {x=7, y=0, [up_r OR up_g OR up_b], fixed=p, id=d4};
+detector: {x=9, y=0, [pion_zero], fixed=p, id=d5};
+detector: {x=11, y=0, [neutron], fixed=p, id=d6};
+detector: {x=13, y=0, [down_r OR down_g OR down_b], fixed=p, id=d7};
+detector: {x=15, y=0, [pion_minus], fixed=p, id=d8};
+detector: {x=17, y=0, [delta_minus], fixed=p, id=d9};
 
-emitter: {x=0, y=4, N, [up_r], period=4.0, fixed=pr};
-emitter: {x=4, y=4, N, [up_g], period=4.0, fixed=pr};
-emitter: {x=7, y=4, N, [up_b], period=4.0, fixed=pr};
-emitter: {x=9, y=4, N, [down_r], period=4.0, fixed=pr};
-emitter: {x=12, y=4, N, [down_g], period=4.0, fixed=pr};
-emitter: {x=16, y=4, N, [down_b], period=4.0, fixed=pr};
+emitter: {x=1, y=4, N, [up_r], period=4.0, fixed=pr};
+emitter: {x=5, y=4, N, [up_g], period=4.0, fixed=pr};
+emitter: {x=8, y=4, N, [up_b], period=4.0, fixed=pr};
+emitter: {x=10, y=4, N, [down_r], period=4.0, fixed=pr};
+emitter: {x=13, y=4, N, [down_g], period=4.0, fixed=pr};
+emitter: {x=17, y=4, N, [down_b], period=4.0, fixed=pr};
 
 inventory: {reflector=100, magnet=100, glass=100, filter=100, holder=5, pusher=100};
 
