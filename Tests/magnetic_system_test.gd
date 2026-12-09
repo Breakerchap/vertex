@@ -80,6 +80,37 @@ func _diagonal_entry() -> void:
   _check(electron.motion_position().is_equal_approx(Vector2(1, -1) * SimulationGrid.CELL), "A diagonal exit should reconnect to its grid line at normal speed.")
   sim.free()
 
+func _large_particle_lanes() -> void:
+  for name in ["pion_plus", "pion_minus", "proton", "delta_plus", "delta_minus"]:
+    for polarity in [-1, 1]:
+      for incoming: Vector2 in [Vector2.RIGHT, Vector2.DOWN, Vector2(-1, -1), Vector2(1, -1)]:
+        for redirected in [false, true]:
+          var sim := _simulation()
+          var field = BUILDINGS.SCENES.magnet.instantiate()
+          field.polarity = polarity
+          sim.add_child(field)
+          var spec: Array = PARTICLES.TYPES[name]
+          var particle := PARTICLES.instantiate(spec[0], spec[1], spec[2])
+          particle.position = -incoming * SimulationGrid.CELL
+          particle.direction = incoming
+          sim.add_child(particle)
+          var distance := incoming.length()
+          if redirected:
+            # A reaction or bounce can leave a particle in free flight on a
+            # centred lane between tiles, rather than at a cell centre.
+            sim._redirect_particle(particle, -incoming * SimulationGrid.CELL * 1.25, incoming)
+            _check(particle.free_flight, "Expected a redirected particle between cell centres.")
+            distance *= 1.25
+          var outgoing: Vector2 = field.exit_heading(incoming, particle.charge)
+          var speed := particle.speed
+          distance += (incoming + outgoing).length() * 0.5
+          sim.step_simulation(distance / speed)
+          _check(not particle.is_queued_for_deletion() and particle.direction == outgoing
+            and particle.motion_position().distance_to(outgoing * SimulationGrid.CELL) < 0.02
+            and is_equal_approx(particle.speed, speed),
+            "%s should leave the magnet on the centred outbound lane (polarity %s, entry %s, redirected %s)." % [name, polarity, incoming, redirected])
+          sim.free()
+
 func _absorption(anti: bool) -> void:
   var sim := _simulation()
   var electron := PARTICLES.instantiate(Particle.Flavour.ELECTRON, anti)
@@ -101,6 +132,7 @@ func _run() -> void:
   _perpendicular_entries(1)
   _perpendicular_entries(-1)
   _diagonal_entry()
+  _large_particle_lanes()
   _absorption(false)
   _absorption(true)
   var sim := _simulation()
