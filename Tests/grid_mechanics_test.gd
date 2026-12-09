@@ -760,6 +760,42 @@ func _reflectors_and_neutrino_holders() -> void:
     else:
       _check(particle.is_queued_for_deletion(), "A charged particle pushed into a reflector must be absorbed.")
 
+func _glancing_reflector_hits() -> void:
+  # A ray whose centre misses the strip can still hit its shiny front.
+  # Test the actual sweep and the full simulation at every orientation.
+  for orientation in range(8):
+    var angle := orientation * PI / 4.0
+    var front := Vector2.UP.rotated(angle)
+    var start := Vector2(-60.0, -70.0).rotated(angle)
+    var motion := Vector2(130.0, 70.0).rotated(angle)
+    for name in ["pion_zero", "neutron", "photon"]:
+      _new_board()
+      var mirror := _device("reflector", Vector2.ZERO, {"orientation": orientation}) as ParticleReflector
+      var particle := _particle(name, Vector2.UP * 2.0)
+      sim._redirect_particle(particle, start, motion)
+      var hit := mirror.sweep_for(particle, start, motion)
+      _check(hit.get("reflective", false) and hit.get("normal", Vector2.ZERO).is_equal_approx(front),
+        "%s should reflect a glancing shiny-face hit at orientation %s." % [name, orientation])
+      var radius := particle.world_collision_radius()
+      var corner_start := Vector2(ParticleReflector.HALF_WIDTH + radius * 0.5,
+        -ParticleReflector.HALF_HEIGHT - radius - 20.0).rotated(angle)
+      var corner_motion := Vector2(0.0, radius + 40.0).rotated(angle)
+      var corner_hit := mirror.sweep_for(particle, corner_start, corner_motion)
+      _check(corner_hit.get("reflective", false) and corner_hit.get("normal", Vector2.ZERO).is_equal_approx(front),
+        "%s should also reflect from the rounded shiny-side edge." % name)
+      var side := Vector2.RIGHT.rotated(angle)
+      var side_hit := mirror.sweep_for(particle, side * (ParticleReflector.HALF_WIDTH + radius + 20.0), -side * (radius + 40.0))
+      var rear_hit := mirror.sweep_for(particle, -front * (ParticleReflector.HALF_HEIGHT + radius + 20.0), front * (radius + 40.0))
+      _check(not side_hit.is_empty() and not side_hit.get("reflective", false)
+        and not rear_hit.is_empty() and not rear_hit.get("reflective", false),
+        "%s must still be absorbed at the non-shiny side and rear." % name)
+      var pace := particle.speed
+      sim.step_simulation(motion.length() / (CELL * pace))
+      var expected := motion.normalized().bounce(front)
+      _check(not particle.is_queued_for_deletion() and particle.direction.distance_to(expected) < 0.001
+        and is_equal_approx(particle.speed, pace),
+        "%s should survive and leave at the reflected angle at orientation %s." % [name, orientation])
+
 func _muon_reaction_directions() -> void:
   _new_board()
   var a := _particle("muon", Vector2.LEFT)
@@ -1312,6 +1348,7 @@ func _run() -> void:
   _neutrino_detectors()
   _pair_products()
   _reflectors_and_neutrino_holders()
+  _glancing_reflector_hits()
   _muon_reaction_directions()
   _z_boson_bounces()
   _w_boson_fields()
