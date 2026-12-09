@@ -855,6 +855,27 @@ func _z_boson_bounces() -> void:
       and is_equal_approx(z.speed, 0.5) and is_equal_approx(incoming.speed, incoming_speed),
       "A Z boson and %s should both reflect and keep their speeds." % name)
 
+  # A faster particle hitting a Z boson from behind must reflect without
+  # reversing the Z. Repeat on the same Z to cover successive contacts.
+  for heading in [Vector2.RIGHT, Vector2.LEFT]:
+    for name in ["photon", "electron"]:
+      _new_board()
+      z = _particle("z_boson", Vector2.ZERO, heading)
+      var z_speed := z.speed
+      var reflections := [0]
+      sim.particle_event.connect(func(event: String, _at: Vector2) -> void:
+        if event == "reflection": reflections[0] += 1)
+      for hit_index in range(2):
+        var before := z.motion_position()
+        var incoming := _particle(name, before / CELL - heading * 2.0, heading)
+        var incoming_speed := incoming.speed
+        sim.step_simulation(5.0)
+        _check(reflections[0] == hit_index + 1 and z.direction == heading and incoming.direction == -heading
+          and is_equal_approx(z.speed, z_speed) and is_equal_approx(incoming.speed, incoming_speed)
+          and (z.motion_position() - before).dot(heading) > 2.0 * CELL,
+          "Rear hit %d by %s should reflect only the incoming particle." % [hit_index + 1, name])
+        incoming.queue_free()
+
   _new_board()
   var holder := _device("holder", Vector2.ZERO)
   z = _particle("z_boson", Vector2.LEFT)

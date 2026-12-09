@@ -1203,7 +1203,7 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   var velocity_b: Vector2 = contact.velocity_b
   var relative := velocity_a - velocity_b
   var separation: Vector2 = contact.get("separation", contact.at_a - contact.at_b)
-  var normal := (relative if separation.is_zero_approx() else separation).normalized()
+  var normal := (-relative if separation.is_zero_approx() else separation).normalized()
   if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
     _reflect_from_z_contact(a, contact.at_a, velocity_a, normal)
     _reflect_from_z_contact(b, contact.at_b, velocity_b, -normal)
@@ -1225,13 +1225,17 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   particle_event.emit("reflection", contact.at)
 
 func _reflect_from_z_contact(particle: Particle, at: Vector2, velocity: Vector2, normal: Vector2) -> void:
-  # Z contacts reflect both particles at their existing speeds and release
-  # either from a holder. A stationary captive departs along the normal.
-  var heading := normal if velocity.is_zero_approx() else velocity.bounce(normal)
+  # Reflect only a particle travelling into the contact surface. A faster
+  # particle can catch a slower one from behind; the leading particle is
+  # already moving away along its outward normal and must not reverse.
+  # A stationary captive still departs along the normal.
+  var stationary := velocity.is_zero_approx()
+  var approaching := velocity.dot(normal) < 0.0
+  var heading := normal if stationary else (velocity.bounce(normal) if approaching else velocity)
   if particle.speed <= EPSILON: particle.speed = particle.limited_speed(INF)
   _redirect_reflection(particle, at, heading)
-  # The reflection can send the particle back toward its last blocker.
-  particle.source_building = null
+  # Only an actual reflection can send it back toward its last blocker.
+  if stationary or approaching: particle.source_building = null
 
 func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2) -> void:
   var constituents: Array[Vector2i] = []
