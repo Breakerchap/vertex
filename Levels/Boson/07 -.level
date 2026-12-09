@@ -1,0 +1,19 @@
+title: 09 -;
+9 x 9;
+
+throughput_medal: {period=4/3};
+cost_medal: {55};
+star_medal: {any: period=4/3; cost: 75};
+
+emitter: {x=8, y=4, W, [photon], period=4.0, fixed=pr}
+emitter: {x=0, y=2, E, [photon], period=4.0, fixed=pr}
+emitter: {x=8, y=6, W, [photon], period=4.0, fixed=pr}
+detector: {x=0, y=8, [photon], fixed=p, id=d1};
+detector: {x=8, y=0, [photon], fixed=p, id=d2};
+inventory_piece: {stray_particle, 2, [w_plus]};
+inventory_piece: {stray_particle, 2, [w_minus]};
+inventory_piece: {stray_particle, 2, [z_boson]};
+inventory_piece: {emitter, 2, [z_boson], period=4.0};
+
+inventory: {magnet=16, edge_wall=16, pusher=16};
+clear: {d1 AND d2};
