@@ -865,8 +865,23 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
     if tile == null: return {}
     allow_magnetic_turn = true
   if allow_magnetic_turn and tile.is_in_group("magnetic_fields") and particle.charge != 0:
-    particle.direction = tile.exit_heading(particle.direction, particle.charge, particle.free_flight)
-    _motion_event("field", particle.global_position, time)
+    # A redirected particle can still be travelling along an exact grid lane.
+    # Turning it immediately at the entry edge would leave it half a cell
+    # off the outbound lane. Resume the normal edge-to-edge magnetic turn
+    # when the actual entry point and heading match that grid path.
+    var heading := SimulationGrid.heading(particle.direction)
+    var entry := at - heading * (SimulationGrid.CELL * 0.5)
+    if particle.free_flight and _is_grid_heading(particle.direction) and particle.global_position.distance_to(entry) <= MAGNETIC_EDGE_TOLERANCE:
+      particle.free_flight = false
+      particle.global_position = at
+      particle.direction = heading
+      particle.progress = 0.0
+      particle.magnetic_exit = tile.exit_heading(heading, particle.charge)
+      _motion_event("field", entry, time)
+    else:
+      # Genuine off-grid trajectories retain their exact position and angle.
+      particle.direction = tile.exit_heading(particle.direction, particle.charge, particle.free_flight)
+      _motion_event("field", particle.global_position, time)
   match device:
     "glass":
       if particle.passes_glass() and particle.speed > EPSILON:
