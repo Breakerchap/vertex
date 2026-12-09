@@ -3,7 +3,7 @@ order: 14;
 11 x 8;
 
 throughput_medal: {period=1.0};
-cost_medal: {155};
+cost_medal: {65};
 star_medal: {any: period=1.0; cost: 215};
 
 
