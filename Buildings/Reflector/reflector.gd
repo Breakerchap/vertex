@@ -113,6 +113,13 @@ func sweep_for(particle: Particle, from: Vector2, motion: Vector2) -> Dictionary
 
   if best_t == INF:
     return {}
+  # A glancing ray can miss the finite centre line but still touch the
+  # shiny front (including its rounded front corners). Reflect at the
+  # actual contact rather than absorbing a neutral particle on that face.
+  # Use the flat strip normal so its reflected angle is still specular.
+  # The side and rear faces remain absorbing for ordinary particles.
+  if neutral and particle.flavour != Particle.Flavour.Z_BOSON and from_front and best_normal.y < -EPSILON:
+    return {"fraction": best_t, "normal": -normal, "reflective": true, "allow_z_reflection": false}
   # Z bosons reflect wherever an ordinary particle would be destroyed.
   return {"fraction": best_t, "normal": (tangent * best_normal.x + normal * best_normal.y).normalized(),
     "reflective": particle.flavour == Particle.Flavour.Z_BOSON, "allow_z_reflection": false}
