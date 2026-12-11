@@ -367,7 +367,6 @@ static func _parse_inventory(body: String, inventory: Dictionary) -> Dictionary:
     if pair.size() != 2 or not pair[1].strip_edges().is_valid_int() or int(pair[1]) < 0:
       return {"error": "Invalid inventory entry: " + item}
     var name := building_kind(pair[0].strip_edges())
-    if name == "rail": continue
     if not CATALOG.SCENES.has(name):
       return {"error": "Unknown inventory item: " + name}
     inventory[name] = int(pair[1])
@@ -606,6 +605,8 @@ static func _parse_building_options(kind: String, body: String, legacy_rates: bo
       entry[key] = value.to_upper() if key == "facing" else value
     elif kind == "magnet" and token in ["+", "-", "+1", "-1"]:
       entry.polarity = token
+    elif kind == "rail" and key in ["cw", "ccw"]:
+      entry.counterclockwise = "true" if key == "ccw" else "false"
     else:
       entry.facing = token.to_upper()
   if kind == "magnet" and str(entry.get("polarity", "positive")) not in CATALOG.VALID_POLARITIES:
@@ -627,6 +628,8 @@ static func _parse_building_options(kind: String, body: String, legacy_rates: bo
     return {"error": "A filter colour must be red, green or blue."}
   if kind == "gate" and entry.get("open", "false") not in ["true", "false"]:
     return {"error": "Gate open must be true or false."}
+  if kind == "rail" and entry.get("counterclockwise", "false") not in ["true", "false"]:
+    return {"error": "Rail counterclockwise must be true or false."}
   if kind == "emitter":
     if entry.has("rate") and entry.has("period"):
       return {"error": "Use either period or legacy rate for an emitter, not both."}

@@ -631,7 +631,6 @@ func _load_initial_board() -> void:
   _clear_particles()
   _clear_buildings()
   inventory = level.inventory.duplicate(true)
-  inventory.erase("rail")
   cost = 0
   undo_history.clear()
   redo_history.clear()
@@ -675,9 +674,10 @@ func _place_building(entry: Dictionary, from_inventory: bool, level_index := -1)
   match entry.kind:
     "gate": building.starts_open = entry.get("open", "false") == "true"
     "filter": building.filter_colour = CATALOG.FILTER_COLOURS.find(entry.get("colour", "red"))
+    "rail": building.counterclockwise = entry.get("counterclockwise", "false") == "true"
     "stray_particle":
       building.facing = entry.get("facing", CATALOG.default_facing(entry.kind))
-  if entry.kind != "edge_wall": building.z_index = 1
+  if entry.kind not in ["rail", "edge_wall"]: building.z_index = 1
   if entry.kind == "emitter":
     building.start_on_ready = false
     building.period = float(entry.get("period", PARSER.DEFAULT_PERIOD))
@@ -809,11 +809,17 @@ func _edge_facing(cell: Vector2i, world: Vector2) -> String:
   return "S" if offset.y >= 0.0 else "N"
 
 func _board_target(cell: Vector2i, world: Vector2) -> Node:
-  var offset := (to_local(world) - _cell_position(cell)).abs()
-  if maxf(offset.x, offset.y) >= CELL * 0.34:
+  var offset := to_local(world) - _cell_position(cell)
+  var rail := _building_at(cell, "rail")
+  var tool: String = external_palette.selected if editor_preview and is_instance_valid(external_palette) else _inventory_kind(selected_kind)
+  # The rail badge occupies the top-left corner of an otherwise shared tile.
+  if rail != null and (tool == "rail" or (offset.x < -CELL * 0.24 and offset.y < -CELL * 0.24)):
+    return rail
+  if maxf(absf(offset.x), absf(offset.y)) >= CELL * 0.34:
     var edge := _building_at(cell, "edge_wall", _edge_facing(cell, world))
     if edge != null: return edge
-  return _building_at(cell)
+  var building := _building_at(cell)
+  return building if building != null else rail
 
 func _input(event: InputEvent) -> void:
   if not is_visible_in_tree(): return
@@ -998,7 +1004,8 @@ func _press_board(at: Vector2, button: int, allow_drag := false, touch := false)
   var target := _board_target(cell, world)
   var facing := _edge_facing(cell, world)
   if allow_drag:
-    drag_cell = target.get_meta("cell") if target != null else Vector2i(-1, -1)
+    var tool: String = external_palette.selected if editor_preview and is_instance_valid(external_palette) else selected_kind
+    drag_cell = target.get_meta("cell") if target != null and tool.is_empty() else Vector2i(-1, -1)
     drag_start = at
   if editor_preview:
     editor_cell_clicked.emit(cell, button, target, facing, touch)
@@ -1020,7 +1027,10 @@ func _move_selected_to(cell: Vector2i) -> void:
 func _click_cell(cell: Vector2i, button_index: int, target: Node = null, facing := "E", touch := false) -> void:
   if simulating or not is_cell_on_board(cell): return
   if target == null: target = _building_at(cell)
-  if button_index == MOUSE_BUTTON_RIGHT or (touch and target != null):
+  if target == null: target = _building_at(cell, "rail")
+  var placing_kind := _inventory_kind(selected_kind)
+  var overlap_placement: bool = target != null and not placing_kind.is_empty() and ((target.get_meta("kind") == "rail") != (placing_kind == "rail"))
+  if button_index == MOUSE_BUTTON_RIGHT or (touch and target != null and not overlap_placement):
     selected_building = target
     selected_kind = ""
     if touch: _rotate_selected(-1)
@@ -1049,6 +1059,18 @@ func _rotate_selected(turn: int = 1) -> void:
     return
   var kind: String = selected_building.get_meta("kind")
   if kind not in CATALOG.ROTATABLE_KINDS: return
+  if kind == "rail":
+    var track := RAILS.connected_rails(buildings, selected_building)
+    var reverse := not track.any(func(rail: Node) -> bool: return rail.counterclockwise)
+    # A fixed reverse marker cannot be cleared by editing neighbouring rails.
+    if not reverse and track.any(func(rail: Node) -> bool: return rail.counterclockwise and rail.get_meta("fixed_rotation", false)):
+      return
+    _record_undo()
+    for rail in track:
+      if not rail.get_meta("fixed_rotation", false): rail.counterclockwise = reverse
+    _refresh_ui()
+    queue_redraw()
+    return
   if kind == "edge_wall":
     var orientation := CATALOG.next_orientation(selected_building.orientation, turn, 4)
     var cell: Vector2i = selected_building.get_meta("cell")
@@ -1147,7 +1169,7 @@ func _refresh_ui() -> void:
 func _update_hud_actions() -> void:
   var has_selection := is_instance_valid(selected_building)
   var kind: String = selected_building.get_meta("kind") if has_selection else ""
-  var action := {"magnet": "Flip polarity", "filter": "Change colour"}.get(kind, "") as String
+  var action := {"magnet": "Flip polarity", "filter": "Change colour", "rail": "Reverse rail"}.get(kind, "") as String
   var can_rotate: bool = has_selection and kind in CATALOG.ROTATABLE_KINDS and not selected_building.get_meta("fixed_rotation")
   rotate_left_button.disabled = simulating or not can_rotate
   rotate_left_button.visible = (action.is_empty() or kind == "filter") and (not compact_layout or not rotate_left_button.disabled)
@@ -1491,6 +1513,7 @@ func _snapshot_build() -> Dictionary:
         entry.polarity = "+" if building.polarity > 0 else "-"
       "edge_wall", "gate": entry.facing = CATALOG.DIRECTIONS[building.orientation]
       "filter": entry.colour = CATALOG.FILTER_COLOURS[building.filter_colour]
+      "rail": entry.counterclockwise = "true" if building.counterclockwise else "false"
       "stray_particle": entry.facing = building.facing
     entries.append({"entry": entry, "inventory_piece": building.get_meta("from_inventory"), "level_index": building.get_meta("level_index")})
   return {"entries": entries, "inventory": inventory.duplicate(true), "cost": cost}

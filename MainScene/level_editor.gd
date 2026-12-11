@@ -3,6 +3,7 @@ extends Control
 const PARSER = preload("res://Levels/level_parser.gd")
 const PALETTE = preload("res://MainScene/building_palette.gd")
 const CATALOG = preload("res://Buildings/building_catalog.gd")
+const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 const GAME = preload("res://MainScene/level_game.tscn")
 const PARTICLE_PICKER = preload("res://MainScene/particle_picker.gd")
 const PARTICLES = preload("res://Particles/particle_catalog.gd")
@@ -746,6 +747,7 @@ func _board_click(cell: Vector2i, button: int, target: Node = null, facing := "E
     _toggle_star(cell)
     return
   if target == null: target = game._building_at(cell)
+  if target == null: target = game._building_at(cell, "rail")
   if button == MOUSE_BUTTON_RIGHT:
     pasting = false
     if target != null: _select_building(target)
@@ -755,7 +757,8 @@ func _board_click(cell: Vector2i, button: int, target: Node = null, facing := "E
   if pasting:
     _paste_building(cell)
     return
-  if not (touch and target != null) and not palette.selected.is_empty() and game._building_at(cell, palette.selected, facing) == null:
+  var overlap_placement: bool = target != null and not palette.selected.is_empty() and ((target.get_meta("kind") == "rail") != (palette.selected == "rail"))
+  if not (touch and target != null and not overlap_placement) and not palette.selected.is_empty() and game._building_at(cell, palette.selected, facing) == null:
     _place_editor_kind(palette.selected, cell, facing)
     return
   if target != null:
@@ -1032,6 +1035,18 @@ func _rotate_block(turn: int = 1) -> void:
     visual_fields.polarity.select(1 - visual_fields.polarity.selected)
   elif visual_fields.has("colour"):
     visual_fields.colour.select(posmod(visual_fields.colour.selected + turn, CATALOG.FILTER_COLOURS.size()))
+  elif visual_fields.has("counterclockwise"):
+    var track := RAILS.connected_rails(game.buildings, selected_building)
+    var reverse := not track.any(func(rail: Node) -> bool: return rail.counterclockwise)
+    if track.size() > 1:
+      var anchor := selected_cell
+      game.editor_selected_keys.clear()
+      for rail in track:
+        game.editor_selected_keys.append(CATALOG.occupancy_key("rail", rail.get_meta("cell")))
+      _edit_selection("property", false, Vector2i.ZERO, "counterclockwise", str(reverse))
+      _select_at(anchor, "rail")
+      return
+    visual_fields.counterclockwise.select(int(reverse))
   elif visual_fields.has("facing"):
     var field: OptionButton = visual_fields.facing
     var entry: Dictionary = blocks[selected_block].entries[0]
@@ -1149,6 +1164,13 @@ func _build_visual_form() -> void:
   match entry.kind:
     "filter":
       _option_row("colour", "Colour", CATALOG.FILTER_COLOURS, entry.get("colour", "red"))
+    "rail":
+      var direction := OptionButton.new()
+      direction.add_item("Clockwise")
+      direction.add_item("Anticlockwise")
+      direction.select(int(entry.get("counterclockwise", "false") == "true"))
+      _visual_row("Direction", direction)
+      visual_fields.counterclockwise = direction
     "gate":
       var open := CheckBox.new()
       open.text = "Start open"
@@ -1162,6 +1184,8 @@ func _build_visual_form() -> void:
       UI.button(turns, "Flip polarity  Q / E", _rotate_block)
     elif entry.kind == "filter":
       UI.button(turns, "Change colour  E", _rotate_block)
+    elif entry.kind == "rail":
+      UI.button(turns, "Reverse rail  Q / E", _rotate_block)
     else:
       UI.button(turns, "↶  Q", _rotate_block.bind(-1)).tooltip_text = "Rotate counterclockwise"
       UI.button(turns, "↷  E", _rotate_block.bind(1)).tooltip_text = "Rotate clockwise"
@@ -1259,6 +1283,7 @@ func _apply_visual_properties() -> void:
   if visual_fields.has("rotation") and visual_fields.rotation.get_selected_id() != 0:
     parts.append("rotation=%d" % visual_fields.rotation.get_selected_id())
   if visual_fields.has("colour"): parts.append("colour=" + CATALOG.FILTER_COLOURS[visual_fields.colour.selected])
+  if visual_fields.has("counterclockwise"): parts.append("counterclockwise=" + str(visual_fields.counterclockwise.selected == 1))
   if visual_fields.has("open"): parts.append("open=" + str(visual_fields.open.button_pressed))
   if visual_fields.has("polarity"): parts.append("-" if visual_fields.polarity.selected == 1 else "+")
   if visual_fields.has("particle"):
@@ -1280,7 +1305,7 @@ func _apply_visual_properties() -> void:
     if visual_fields.fixed_rotation.button_pressed: fixed += flag
   if not fixed.is_empty(): parts.append("fixed=" + fixed)
   for key in entry:
-    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "particles", "accepted", "polarity", "particle_expression", "colour", "travel", "track", "open", "rotation", "configurable"]:
+    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "particles", "accepted", "polarity", "particle_expression", "colour", "counterclockwise", "travel", "track", "open", "rotation", "configurable"]:
       parts.append("%s=%s" % [key, entry[key]])
   var replacement := "%s: {%s}" % [entry.kind, ", ".join(parts)]
   var keep_range := edit_range and destination != end

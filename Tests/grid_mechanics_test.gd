@@ -251,6 +251,22 @@ func _rails_and_forecast() -> void:
   rider = _device("pusher", Vector2(1, 1))
   sim.step_simulation()
   _check(rider.position.is_equal_approx(Vector2(1, 2) * CELL), "A narrow rectangular loop should follow its perimeter.")
+  _new_board()
+  for cell in [Vector2.ZERO, Vector2.RIGHT, Vector2.RIGHT * 2.0]:
+    _device("rail", cell)
+  rider = _device("holder", Vector2.RIGHT)
+  sim.step_simulation()
+  _check(rider.position.is_equal_approx(Vector2.RIGHT * CELL), "An incomplete rail loop should remain stationary.")
+  _new_board()
+  for cell in loop:
+    _device("rail", cell, {"track": str(cell)})
+  var independent_rail := _device("rail", Vector2(4, 0), {"counterclockwise": true})
+  rider = _device("wall", Vector2.ZERO)
+  var stationary := _device("wall", Vector2(4, 0))
+  sim.step_simulation(0.5)
+  _check(rider.position == Vector2.ZERO, "Rails must wait for a whole grid tick.")
+  sim.step_simulation(0.5)
+  _check(rider.position.is_equal_approx(Vector2.RIGHT * CELL) and stationary.position.is_equal_approx(independent_rail.position), "Adjacent rails should connect automatically, and separate incomplete tracks should not change a loop.")
 
 func _forecast_cycles() -> void:
   _new_board()

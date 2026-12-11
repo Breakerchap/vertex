@@ -2,17 +2,39 @@ extends RefCounted
 
 const OFFSETS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
-## Follow each closed, orthogonally connected loop one cell per step.
-static func advance(rails: Array[Node], buildings: Array[Node]) -> void:
-  var tracks := {}
+## Adjacent rail tiles automatically form a network; no track IDs are needed.
+static func destinations(rails: Array[Node]) -> Dictionary:
+  var track := {}
   for rail in rails:
-    var cell := _cell(rail)
-    if not tracks.has(rail.track):
-      tracks[rail.track] = {}
-    tracks[rail.track][cell] = rail
+    track[_cell(rail)] = rail
   var next_cells := {}
-  for track in tracks.values():
-    _map_track(track, next_cells)
+  _map_track(track, next_cells)
+  return next_cells
+
+## Include the selected rail and all its orthogonally connected neighbours.
+static func connected_rails(buildings: Array[Node], selected: Node) -> Array[Node]:
+  var track := {}
+  for building in buildings:
+    if is_instance_valid(building) and (building.get_meta("kind", "") == "rail" or building.get_meta("grid_layer", "") == "rail"):
+      track[_cell(building)] = building
+  var first := _cell(selected)
+  var pending: Array[Vector2i] = [first]
+  var visited := {first: true}
+  var connected: Array[Node] = []
+  while not pending.is_empty():
+    var cell: Vector2i = pending.pop_back()
+    if not track.has(cell): continue
+    connected.append(track[cell])
+    for offset in OFFSETS:
+      var neighbour: Vector2i = cell + offset
+      if track.has(neighbour) and not visited.has(neighbour):
+        visited[neighbour] = true
+        pending.append(neighbour)
+  return connected
+
+## Follow each closed, orthogonally connected loop one cell per grid tick.
+static func advance(rails: Array[Node], buildings: Array[Node]) -> void:
+  var next_cells := destinations(rails)
   # Look up every destination before moving any riders.
   var moves := {}
   for building in buildings:

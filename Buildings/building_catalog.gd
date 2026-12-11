@@ -14,16 +14,17 @@ const SCENES := {
   "edge_wall": preload("res://Buildings/GridDevices/edge_wall.tscn"),
   "holder": preload("res://Buildings/GridDevices/holder.tscn"),
   "pusher": preload("res://Buildings/GridDevices/pusher.tscn"),
+  "rail": preload("res://Buildings/GridDevices/rail.tscn"),
   "stray_particle": preload("res://Buildings/StrayParticle/stray_particle.tscn"),
 }
 const COSTS := {"reflector": 15, "wall": 5, "emitter": 40, "detector": 30, "magnet": 20,
-  "gate": 10, "glass": 25, "filter": 15, "edge_wall": 5, "holder": 35, "pusher": 15, "stray_particle": 20}
+  "gate": 10, "glass": 25, "filter": 15, "edge_wall": 5, "holder": 35, "pusher": 15, "rail": 5, "stray_particle": 20}
 
 const DIRECTIONS := SimulationGrid.DIRECTIONS
 const CARDINALS := ["E", "S", "W", "N"]
 const FACING_KINDS := ["emitter", "reflector", "gate", "pusher"]
 const PARTICLE_KINDS := ["emitter", "detector", "stray_particle"]
-const ROTATABLE_KINDS := FACING_KINDS + ["magnet", "edge_wall", "filter", "stray_particle"]
+const ROTATABLE_KINDS := FACING_KINDS + ["magnet", "edge_wall", "filter", "rail", "stray_particle"]
 const NEGATIVE_POLARITIES := ["negative", "-", "-1", "n"]
 const VALID_POLARITIES := ["positive", "+", "+1", "1", "p"] + NEGATIVE_POLARITIES
 const FILTER_COLOURS := ["red", "green", "blue"]

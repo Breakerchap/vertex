@@ -19,6 +19,20 @@ Coordinates start at the bottom-left and ranges include both ends. Directions ar
 
 **Space** plays or pauses, **.** advances one tick, **B** returns to build mode, and **X** resets the level. The Tick button advances one grid tick. A grid tick contains 15 internal simulation updates. Pausing still finishes the current four-tick simulation group. **Esc** clears the current selection and resets the level editor preview if it is running.
 
+## Rails
+
+Rails cost $5 each when placed from inventory. They occupy a separate layer under ordinary buildings, so one rail and one building can share a tile. Orthogonally adjacent rails automatically connect. A completed closed circuit carries its buildings one tile per grid tick, simultaneously, retaining their facing and device state. Incomplete or ambiguous branched tracks remain stationary. A short rectangular circuit follows its outer perimeter. A holder also carries its held particle. Returning to build mode restores the original placement.
+
+Select an exposed rail, its top-left corner badge on a shared tile, or an existing rail using the rail tool. Rotate (Q or E) to reverse its connected circuit. In the level source, rails default to clockwise; an anticlockwise marker reverses its connected circuit. The editor can author the marker using the direction selector. A rotation-locked anticlockwise marker prevents players from reversing that circuit.
+
+```text
+rail: {x=1..2, y=1..2};
+holder: {x=1, y=1};
+inventory: {rail=8};
+```
+
+Use `CCW` or `counterclockwise=true` on a rail to make its circuit travel anticlockwise. Existing levels without rails in their inventories are unchanged.
+
 ## Inventory presets
 
 In **Level settings → Inventory presets**, add emitters, detectors or free particles. Set the quantity and choose the emitter’s repeating sequence, the detector’s accepted types or the free particle’s starting type. Each preset has its own stock in the player’s inventory. You can give players several presets of the same building type.

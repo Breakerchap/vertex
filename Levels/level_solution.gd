@@ -95,7 +95,6 @@ func restore(data: Dictionary) -> Dictionary:
   if not data.get("level") is String or data.level != fingerprint:
     return {"error": "This solution belongs to a different level or level version."}
   var inventory: Dictionary = level.inventory.duplicate()
-  inventory.erase("rail")
   var entries: Array[Dictionary] = []
   var occupied := {}
   var sources := {}
@@ -163,6 +162,7 @@ static func _setting(entry: Dictionary) -> String:
   match entry.kind:
     "magnet": return "-" if entry.get("polarity", "+") in CATALOG.NEGATIVE_POLARITIES else "+"
     "filter": return entry.get("colour", "red")
+    "rail": return "ccw" if entry.get("counterclockwise", "false") == "true" else "cw"
     "edge_wall", "stray_particle", "emitter", "reflector", "gate", "pusher": return entry.facing
   return ""
 
@@ -174,6 +174,9 @@ func _apply_setting(entry: Dictionary, setting: String) -> bool:
     "filter":
       if setting not in CATALOG.FILTER_COLOURS: return false
       entry.colour = setting
+    "rail":
+      if setting not in ["cw", "ccw"]: return false
+      entry.counterclockwise = "true" if setting == "ccw" else "false"
     "edge_wall", "stray_particle", "emitter", "reflector", "gate", "pusher":
       var allowed: Array = CATALOG.DIRECTIONS
       if entry.kind == "edge_wall" or int(entry.get("rotation", level.rotation_steps)) == 4:
