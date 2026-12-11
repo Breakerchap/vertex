@@ -865,8 +865,23 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
     if tile == null: return {}
     allow_magnetic_turn = true
   if allow_magnetic_turn and tile.is_in_group("magnetic_fields") and particle.charge != 0:
-    particle.direction = tile.exit_heading(particle.direction, particle.charge, particle.free_flight)
-    _motion_event("field", particle.global_position, time)
+    # A redirected particle can still be travelling along an exact grid lane.
+    # Turning it immediately at the entry edge would leave it half a cell
+    # off the outbound lane. Resume the normal edge-to-edge magnetic turn
+    # when the actual entry point and heading match that grid path.
+    var heading := SimulationGrid.heading(particle.direction)
+    var entry := at - heading * (SimulationGrid.CELL * 0.5)
+    if particle.free_flight and _is_grid_heading(particle.direction) and particle.global_position.distance_to(entry) <= MAGNETIC_EDGE_TOLERANCE:
+      particle.free_flight = false
+      particle.global_position = at
+      particle.direction = heading
+      particle.progress = 0.0
+      particle.magnetic_exit = tile.exit_heading(heading, particle.charge)
+      _motion_event("field", entry, time)
+    else:
+      # Genuine off-grid trajectories retain their exact position and angle.
+      particle.direction = tile.exit_heading(particle.direction, particle.charge, particle.free_flight)
+      _motion_event("field", particle.global_position, time)
   match device:
     "glass":
       if particle.passes_glass() and particle.speed > EPSILON:
@@ -1203,14 +1218,29 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   var velocity_b: Vector2 = contact.velocity_b
   var relative := velocity_a - velocity_b
   var separation: Vector2 = contact.get("separation", contact.at_a - contact.at_b)
-  var normal := (relative if separation.is_zero_approx() else separation).normalized()
+  var normal := (-relative if separation.is_zero_approx() else separation).normalized()
   if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
     _reflect_from_z_contact(a, contact.at_a, velocity_a, normal)
     _reflect_from_z_contact(b, contact.at_b, velocity_b, -normal)
   else:
     var mass_a := _momentum_mass(a)
     var mass_b := _momentum_mass(b)
-    var exchange := (2.0 * relative.dot(normal) / (mass_a + mass_b)) * normal
+    var normal_speed := relative.dot(normal)
+    if contact.has("push_fraction"):
+      # Push legs sweep a displacement in zero simulation time. Their
+      # stored velocity is the incoming momentum, not the sweep velocity.
+      # A sideways push must still transfer an impulse to the target, even
+      # when both particles have identical (or tangential) travel velocities.
+      var push_a: Dictionary = contact.get("push_a", {})
+      var push_b: Dictionary = contact.get("push_b", {})
+      var shift_a: Vector2 = push_a.get("motion", Vector2.ZERO)
+      var shift_b: Vector2 = push_b.get("motion", Vector2.ZERO)
+      var push_speed := maxf(_leg_velocity(push_a).length(), _leg_velocity(push_b).length())
+      var sweep_normal := ((shift_a - shift_b) / SimulationGrid.CELL).dot(normal) * push_speed
+      # Use the stronger approaching normal component, not their sum:
+      # this avoids double-counting a push along the incoming direction.
+      normal_speed = minf(normal_speed, sweep_normal)
+    var exchange := (2.0 * normal_speed / (mass_a + mass_b)) * normal
     velocity_a -= exchange * mass_b
     velocity_b += exchange * mass_a
     # Retain elastic directions and permitted slower speeds, but cap
@@ -1225,13 +1255,17 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   particle_event.emit("reflection", contact.at)
 
 func _reflect_from_z_contact(particle: Particle, at: Vector2, velocity: Vector2, normal: Vector2) -> void:
-  # Z contacts reflect both particles at their existing speeds and release
-  # either from a holder. A stationary captive departs along the normal.
-  var heading := normal if velocity.is_zero_approx() else velocity.bounce(normal)
+  # Reflect only a particle travelling into the contact surface. A faster
+  # particle can catch a slower one from behind; the leading particle is
+  # already moving away along its outward normal and must not reverse.
+  # A stationary captive still departs along the normal.
+  var stationary := velocity.is_zero_approx()
+  var approaching := velocity.dot(normal) < 0.0
+  var heading := normal if stationary else (velocity.bounce(normal) if approaching else velocity)
   if particle.speed <= EPSILON: particle.speed = particle.limited_speed(INF)
   _redirect_reflection(particle, at, heading)
-  # The reflection can send the particle back toward its last blocker.
-  particle.source_building = null
+  # Only an actual reflection can send it back toward its last blocker.
+  if stationary or approaching: particle.source_building = null
 
 func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2) -> void:
   var constituents: Array[Vector2i] = []

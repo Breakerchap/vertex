@@ -2,7 +2,7 @@ name: Vertex regression tests
 
 on:
   push:
-    branches: [fixes]
+    branches: [fixes, main]
   pull_request:
     branches: [main]
   workflow_dispatch:
