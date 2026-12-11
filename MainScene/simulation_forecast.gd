@@ -29,6 +29,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
   shadow.running = false
   shadow.level_bounds_enabled = source.level_bounds_enabled
   shadow.level_bounds = source.level_bounds
+  shadow.gravity = source.gravity
   shadow._step_phase = source._step_phase
   shadow._ticks_into_step = source._ticks_into_step
   shadow._rail_directions = source._rail_directions.duplicate()

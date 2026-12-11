@@ -71,6 +71,53 @@ func _movement_and_hitboxes() -> void:
       _check(is_equal_approx(particle.scale.x, 0.16), name + " should be 60% larger.")
     particle.queue_free()
 
+func _gravity() -> void:
+  _new_board()
+  sim.gravity = Vector2(1, -1).normalized() * 0.5
+  var electron := _particle("electron", Vector2.ZERO)
+  var photon := _particle("photon", Vector2(0, 4))
+  var neutrino := _particle("neutrino", Vector2(0, 8))
+  var proton := _particle("proton", Vector2(0, 12))
+  var resting := _particle("muon", Vector2(0, 16), Vector2.ZERO, 0.0)
+  var gluon := _particle("gluon", Vector2(0, 20))
+  var particles := [electron, photon, neutrino, proton, resting, gluon]
+  var starts: Array[Vector2] = []
+  var velocities: Array[Vector2] = []
+  for particle in particles:
+    starts.append(particle.motion_position())
+    velocities.append(particle.direction.normalized() * particle.speed)
+  sim.step_simulation(0.5)
+  var forecast := FORECAST.new(sim, [])
+  sim.step_simulation(1.5)
+  forecast.shadow.step_simulation(1.5)
+  for i in range(particles.size()):
+    var expected := starts[i] + (velocities[i] + sim.gravity) * CELL * 2.0
+    _check(particles[i].motion_position().distance_to(expected) < CELL * 0.0001,
+      "Gravity must add a constant, mass-independent displacement across fractional ticks.")
+    _check(forecast.shadow._particles()[i].motion_position().distance_to(expected) < CELL * 0.0001,
+      "The forecast must use the same gravity and continue from fractional positions.")
+    _check((particles[i].direction.normalized() * particles[i].speed).is_equal_approx(velocities[i]),
+      "Drift must not accumulate or change intrinsic momentum.")
+  forecast.dispose()
+  _new_board()
+  sim.gravity = Vector2.LEFT
+  var cancelled := _particle("electron", Vector2.ZERO)
+  sim.step_simulation(2)
+  _check(_at(cancelled, Vector2.ZERO), "Opposite gravity should cancel motion exactly.")
+  _new_board()
+  sim.gravity = Vector2.UP
+  _device("wall", Vector2.UP)
+  var falling := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
+  sim.step_simulation()
+  _check(falling.is_queued_for_deletion(), "Gravity must sweep particles into solid blockers, not teleport through them.")
+  _new_board()
+  var holder := _device("holder", Vector2.ZERO)
+  var held := _particle("electron", Vector2.LEFT)
+  sim.step_simulation()
+  sim.gravity = Vector2.UP
+  sim.step_simulation()
+  _check(held.held_by == holder and _at(held, Vector2.ZERO), "A holder must retain its captured particle under gravity.")
+
 func _devices() -> void:
   _new_board()
   var gate = _device("gate", Vector2.ZERO)
@@ -1405,6 +1452,7 @@ func _run() -> void:
   _check(sim._ticks_into_step == 2 and is_zero_approx(sim._step_phase) and not sim.running,
     "The step control should advance to the next grid tick boundary.")
   _movement_and_hitboxes()
+  _gravity()
   _emitter_footprint()
   _solid_overlap_regression()
   _emitter_periods()

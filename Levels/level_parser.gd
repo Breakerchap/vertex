@@ -26,8 +26,16 @@ static func find_metadata(text: String, chapter := false) -> Array[RegExMatch]:
     return item.get_string(1).to_lower() == "order" or item.get_string(3) == ";"
   )
 
+# Gravity is source-only, including when written after another declaration.
+static func _find_gravity(text: String) -> Array[RegExMatch]:
+  var declaration := RegEx.new()
+  declaration.compile("(?im)(?:^|(?<=;))\\h*gravity\\h*:\\h*([^;\\r\\n]*)(;|\\r?$)")
+  return declaration.search_all(text)
+
 static func _without_metadata(text: String) -> String:
   for item in find_metadata(text):
+    text = text.left(item.get_start()) + " ".repeat(item.get_end() - item.get_start()) + text.substr(item.get_end())
+  for item in _find_gravity(text):
     text = text.left(item.get_start()) + " ".repeat(item.get_end() - item.get_start()) + text.substr(item.get_end())
   return text
 
@@ -59,6 +67,22 @@ static func parse(source: String) -> Dictionary:
       data.rotation_steps = int(value)
     elif key == "title":
       data.title = value
+  var gravity_declarations := _find_gravity(text)
+  data.gravity = Vector2.ZERO
+  if gravity_declarations.size() > 1: return {"error": "Duplicate gravity declaration."}
+  if not gravity_declarations.is_empty():
+    var declaration := gravity_declarations[0]
+    var parts := declaration.get_string(1).split(",")
+    if declaration.get_string(2) != ";" or parts.size() != 2:
+      return {"error": "Gravity must use gravity: NE, 0.5;"}
+    var heading := SimulationGrid.DIRECTIONS.find(parts[0].strip_edges().to_upper())
+    var amount := parts[1].strip_edges()
+    if heading < 0 or not amount.is_valid_float():
+      return {"error": "Gravity requires a compass direction and a nonnegative number of tiles per tick."}
+    var strength := amount.to_float()
+    if not is_finite(strength) or strength < 0.0:
+      return {"error": "Gravity strength must be finite and nonnegative."}
+    data.gravity = SimulationGrid.VECTORS[heading].normalized() * strength
   var blocks := find_blocks(text)
   var legacy_suffix := RegEx.new()
   legacy_suffix.compile("(?i)/s\\b")

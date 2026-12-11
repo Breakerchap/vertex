@@ -38,6 +38,8 @@ var _rail_plan_ready := false
 var _rail_visual_offsets := {}
 var level_bounds_enabled := false
 var level_bounds: Rect2
+# A uniform drift, in tiles per grid tick, independent of particle momentum.
+var gravity := Vector2.ZERO
 var track_particle_paths := false
 # Speculative motion is rolled back before committing the earliest event.
 var _probing_motion := false
@@ -643,8 +645,19 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       particle.glass_wait -= wait
       used += wait
       continue
+    # Drift moves the actual swept hitbox off its original grid lane. Preserve
+    # the intrinsic heading and speed; gravity is added once to each motion leg.
+    var drifting := not gravity.is_zero_approx()
+    if drifting and not held and not particle.free_flight:
+      var heading := particle.travel_vector().normalized()
+      particle.free_flight = true
+      particle.global_position = from
+      particle.flight_cell = SimulationGrid.center(from)
+      particle.progress = 0.0
+      particle.magnetic_exit = Vector2.ZERO
+      particle.direction = heading
     var pace := 0.0 if held else particle.speed
-    if pace <= EPSILON or particle.direction.is_zero_approx():
+    if held or (not drifting and (pace <= EPSILON or particle.direction.is_zero_approx())):
       path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
 
@@ -663,16 +676,24 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
         segment_end = 0.5
 
     var travel := particle.travel_vector()
-    var progress_per_tick := pace * SimulationGrid.CELL / travel.length()
+    var progress_per_tick := 0.0 if travel.is_zero_approx() else pace * SimulationGrid.CELL / travel.length()
     var velocity := travel.normalized() * pace
-    var duration := minf(time - used, (segment_end - particle.progress) / progress_per_tick)
+    var drift_velocity := velocity + gravity
+    if drifting and drift_velocity.is_zero_approx():
+      path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time, "velocity": velocity}))
+      break
+    var duration := time - used
     var flight_edges := Vector2.INF
     var flight_boundary := INF
+    var flight_direction := drift_velocity if drifting else particle.direction
     if particle.free_flight:
-      flight_edges = _flight_edges(particle, particle.direction * (pace * SimulationGrid.CELL))
+      var world_velocity := drift_velocity * SimulationGrid.CELL if drifting else particle.direction * (pace * SimulationGrid.CELL)
+      flight_edges = _flight_edges(particle, world_velocity)
       flight_boundary = minf(flight_edges.x, flight_edges.y)
       duration = minf(time - used, flight_boundary)
-    var motion := travel * (progress_per_tick * duration)
+    else:
+      duration = minf(time - used, (segment_end - particle.progress) / progress_per_tick)
+    var motion := drift_velocity * (SimulationGrid.CELL * duration) if drifting else travel * (progress_per_tick * duration)
     _probe_leg_start = used
     _probe_leg_duration = duration
     var hit := _world_impact(particle, from, motion, obstacles)
@@ -691,6 +712,12 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
         return path
       _reflect_particle(particle, point, hit, particle.direction)
       used += hit_time
+      # A reflector can hold a particle against its face when the constant
+      # drift overwhelms the outward heading. Avoid a zero-time bounce loop.
+      if drifting and (particle.direction.normalized() * particle.speed + gravity).dot(hit.normal) < -EPSILON:
+        var resting_at := particle.motion_position()
+        path.append(_motion_leg(particle, {"from": resting_at, "to": resting_at, "start": used, "end": time}))
+        break
       continue
 
     path.append(_motion_leg(particle, {"from": from, "to": from + motion, "motion": motion,
@@ -700,12 +727,12 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       particle.global_position = from + motion
       if duration >= flight_boundary:
         var crossed := Vector2(float(duration >= flight_edges.x), float(duration >= flight_edges.y))
-        var crossed_edge := particle.flight_cell + particle.direction.sign() * (SimulationGrid.CELL * 0.5)
+        var crossed_edge := particle.flight_cell + flight_direction.sign() * (SimulationGrid.CELL * 0.5)
         # Pin crossed coordinates to the actual edge instead of retaining
         # rounding error from integrating the travel vector.
         if crossed.x != 0.0: particle.global_position.x = crossed_edge.x
         if crossed.y != 0.0: particle.global_position.y = crossed_edge.y
-        particle.flight_cell = SimulationGrid.center(particle.flight_cell + crossed * particle.direction.sign() * SimulationGrid.CELL)
+        particle.flight_cell = SimulationGrid.center(particle.flight_cell + crossed * flight_direction.sign() * SimulationGrid.CELL)
         particle.source_building = null
         # The emitter exemption ends when the particle clears its hitbox,
         # or immediately if its direction turns back into the emitter.
@@ -859,6 +886,9 @@ func _settle_impact(particle: Particle, hit: Dictionary, time: float, obstacles:
 
 func _reflect_particle(particle: Particle, at: Vector2, hit: Dictionary, incoming: Vector2) -> void:
   var heading := incoming.bounce(hit.normal)
+  # Drift can carry a particle into a face even when its own heading is
+  # outward. Do not reverse that outward momentum again.
+  if not gravity.is_zero_approx() and incoming.dot(hit.normal) >= 0.0: heading = incoming
   # A centred grid beam should leave a reflector on an exact grid heading,
   # not become off-grid due to floating-point error in the intersection.
   if hit.target is ParticleReflector:
@@ -929,7 +959,7 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
     # when the actual entry point and heading match that grid path.
     var heading := SimulationGrid.heading(particle.direction)
     var entry := at - heading * (SimulationGrid.CELL * 0.5)
-    if particle.free_flight and _is_grid_heading(particle.direction) and particle.global_position.distance_to(entry) <= MAGNETIC_EDGE_TOLERANCE:
+    if gravity.is_zero_approx() and particle.free_flight and _is_grid_heading(particle.direction) and particle.global_position.distance_to(entry) <= MAGNETIC_EDGE_TOLERANCE:
       particle.free_flight = false
       particle.global_position = at
       particle.direction = heading

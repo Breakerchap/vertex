@@ -19,6 +19,14 @@ Coordinates start at the bottom-left and ranges include both ends. Directions ar
 
 **Space** plays or pauses, **.** advances one tick, **B** returns to build mode, and **X** resets the level. The Tick button advances one grid tick. A grid tick contains 15 internal simulation updates. Pausing still finishes the current four-tick simulation group. **Esc** clears the current selection and resets the level editor preview if it is running.
 
+## Gravity (source only)
+
+```text
+gravity: NE, 0.5;
+```
+
+The optional declaration adds a uniform drift to every freely moving particle, including photons, neutrinos and gluon tips. The first argument is one of the eight compass directions; the second is a finite nonnegative distance in tiles per grid tick. Diagonal directions are normalised, so `0.5` always means half a tile, not half a tile along each axis. The drift also moves initially stationary particles. It adds to normal movement without accumulating acceleration or changing intrinsic momentum. Holders, glass waits and gluon restraints still take precedence. Building positions are unaffected. Gravity is not exposed in the visual level settings; edit the level source to change it. The same drift is used in playtests and throughput forecasts. Omit the declaration (or set the strength to zero) for normal movement.
+
 ## Rails
 
 Rails cost $5 each when placed from inventory. They occupy a separate layer under ordinary buildings, so one rail and one building can share a tile. Orthogonally adjacent rails automatically connect. A completed closed circuit carries its buildings one tile per grid tick, simultaneously, retaining their facing and device state. An unbranched open track shuttles back and forth, reversing all its riders together when the leading rider reaches an end. If both ends are occupied, the riders cannot move without overlapping, so the track stays still. Isolated rails and ambiguous branched tracks remain stationary. A short rectangular circuit follows its outer perimeter. A holder also carries its held particle. Movement is visually interpolated between grid ticks; collisions still use the exact tick positions. Returning to build mode restores the original placement.
