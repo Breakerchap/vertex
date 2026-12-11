@@ -563,7 +563,7 @@ func _refresh_finite_progress() -> void:
       if completion_ticks > limit + EPSILON: parts.append("Time medal missed")
     else:
       var remaining := maxf(0.0, limit - _elapsed_grid_ticks())
-      parts.append("%d ticks left" % ceili(maxf(0.0, remaining - EPSILON)) if remaining > EPSILON else "Time up — keep playing")
+      parts.append("%d ticks left" % ceili(maxf(0.0, remaining - EPSILON)) if remaining > EPSILON else "Time up - keep playing")
   finite_progress.text = " · ".join(parts)
 
 func _clear_requirement_met() -> bool:

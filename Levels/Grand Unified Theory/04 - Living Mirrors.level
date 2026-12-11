@@ -1,0 +1,20 @@
+title: 04 - Living Mirrors;
+14 x 7;
+
+throughput_medal: {any@d1: period=8; any@d2: period=8; any@d3: period=8};
+cost_medal: {160};
+star_medal: {any@d1: period=8; any@d2: period=8; any@d3: period=8};
+
+emitter: {x=0, y=2, NE, [neutrino], period=8.0, fixed=pr}
+emitter: {x=0, y=1, E, [up_r], period=8.0, fixed=pr}
+emitter: {x=0, y=0, E, [down_g], period=8.0, fixed=pr}
+
+
+emitter: {x=0, y=5, E, [down_g], period=8.0, fixed=pr}
+emitter: {x=0, y=6, E, [up_r], period=8.0, fixed=pr}
+
+detector: {x=13, y=3, [neutrino], fixed=p, id=d1}
+detector: {x=13, y=0, [pion_zero], fixed=p, id=d3}
+detector: {x=13, y=6, [pion_zero], fixed=p, id=d2}
+
+inventory: {magnet=16, filter=16, pusher=16, rail=16};

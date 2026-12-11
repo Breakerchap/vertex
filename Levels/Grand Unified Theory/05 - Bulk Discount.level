@@ -1,0 +1,19 @@
+title: 05 - Bulk Discount;
+9 x 8;
+
+throughput_medal: {any@d1: period=4; any@d2: period=8};
+cost_medal: {120};
+star_medal: {any@d1: period=4; any@d2: period=8; no_buildings: glass};
+
+
+emitter: {x=2, y=0, N, [up_r, up_g], period=8.0, fixed=pr}
+emitter: {x=6, y=0, N, [up_r, up_g], period=8.0, fixed=pr}
+detector: {x=4, y=7, [down_r OR down_g], fixed=p, id=d1};
+emitter: {x=4, y=0, N, [neutrino], period=8.0, fixed=pr}
+emitter: {x=7, y=0, N, [electron], period=8.0, fixed=pr}
+emitter: {x=1, y=0, N, [positron], period=8.0, fixed=pr}
+detector: {x=8, y=7, [photon], fixed=p, id=d2};
+
+clear: {d1 AND d2};
+
+inventory: {reflector=8, magnet=24, glass=16, filter=16, pusher=24, rail=24};

@@ -2,9 +2,9 @@ title: 08 - Eight Ball;
 15 x 9;
 
 clear: {any: count=10};
-throughput_medal: {time=40};
-cost_medal: {30};
-star_medal: {time: 25};
+throughput_medal: {time=60};
+cost_medal: {100};
+star_medal: {time: 45};
 
 detector: {x=0, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
 
@@ -68,3 +68,5 @@ detector: {x=14, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson
 detector: {x=14, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
 detector: {x=7, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
 detector: {x=0, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
+
+inventory: { magnet = 16, glass = 8, edge_wall = 16, reflector = 16, pusher = 16 };

@@ -1,0 +1,19 @@
+title: 09 - Fourfold;
+14 x 9;
+
+throughput_medal: {period = 3};
+cost_medal: {180};
+star_medal: {any@d1: period=12; any@d2: period=12; any@d3: period=12; any@d4: period=12; no_buildings: glass};
+
+emitter: {x=2, y=0, N, [up_r, up_g, up_b], period=3.0, fixed=pr}
+emitter: {x=4, y=0, N, [up_g, up_b, up_r], period=3.0, fixed=pr}
+emitter: {x=6, y=0, N, [up_b, up_r, up_g], period=3.0, fixed=pr}
+emitter: {x=6, y=3, N, [neutrino], period=2.0}
+emitter: {x=2, y=3, N, [neutrino], period=2.0}
+detector: {x=13, y=7, [delta_plus], fixed=p, id=d1};
+detector: {x=13, y=5, [proton], fixed=p, id=d2};
+detector: {x=13, y=3, [neutron], fixed=p, id=d3};
+detector: {x=13, y=1, [delta_minus], fixed=p, id=d4};
+clear: {d1 AND d2 AND d3 AND d4};
+
+inventory: {reflector=12, magnet=32, glass=16, filter=16, pusher=24, rail=24};
