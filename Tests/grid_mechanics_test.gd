@@ -200,6 +200,29 @@ func _pusher_contacts() -> void:
     _check(_at(electron, expected) and electron.direction == Vector2.RIGHT and not first.push_up and not second.push_up,
       "A second pusher should act immediately, with each pusher firing once per chain.")
 
+  # Equal-mass parallel streams must exchange a transverse impulse when
+  # the pusher sweeps one particle into the other, regardless of pair order.
+  for pushed_name in ["muon", "up_r"]:
+    var target_name := "up_r" if pushed_name == "muon" else "muon"
+    for pushed_first in [false, true]:
+      for orientation in [0, 4]:
+        _new_board()
+        var pusher := _device("pusher", Vector2.ZERO, {"orientation": orientation})
+        var shift := Vector2.UP if orientation == 0 else Vector2.DOWN
+        var pushed: Particle
+        var target: Particle
+        if pushed_first:
+          pushed = _particle(pushed_name, Vector2.LEFT)
+          target = _particle(target_name, Vector2.LEFT + shift)
+        else:
+          target = _particle(target_name, Vector2.LEFT + shift)
+          pushed = _particle(pushed_name, Vector2.LEFT)
+        sim.step_simulation()
+        _check(sim._particles().size() == 2 and not pusher.push_up
+          and pushed.direction.dot(shift) < -0.1 and target.direction.dot(shift) > 0.1
+          and pushed.speed > 0.0 and target.speed > 0.0,
+          "A pusher collision between parallel muon/quark streams must deflect both particles.")
+
 func _rails_and_forecast() -> void:
   _new_board()
   var loop := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
