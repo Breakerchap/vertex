@@ -1225,7 +1225,22 @@ func _bounce(a: Particle, b: Particle, contact: Dictionary) -> void:
   else:
     var mass_a := _momentum_mass(a)
     var mass_b := _momentum_mass(b)
-    var exchange := (2.0 * relative.dot(normal) / (mass_a + mass_b)) * normal
+    var normal_speed := relative.dot(normal)
+    if contact.has("push_fraction"):
+      # Push legs sweep a displacement in zero simulation time. Their
+      # stored velocity is the incoming momentum, not the sweep velocity.
+      # A sideways push must still transfer an impulse to the target, even
+      # when both particles have identical (or tangential) travel velocities.
+      var push_a: Dictionary = contact.get("push_a", {})
+      var push_b: Dictionary = contact.get("push_b", {})
+      var shift_a: Vector2 = push_a.get("motion", Vector2.ZERO)
+      var shift_b: Vector2 = push_b.get("motion", Vector2.ZERO)
+      var push_speed := maxf(_leg_velocity(push_a).length(), _leg_velocity(push_b).length())
+      var sweep_normal := ((shift_a - shift_b) / SimulationGrid.CELL).dot(normal) * push_speed
+      # Use the stronger approaching normal component, not their sum:
+      # this avoids double-counting a push along the incoming direction.
+      normal_speed = minf(normal_speed, sweep_normal)
+    var exchange := (2.0 * normal_speed / (mass_a + mass_b)) * normal
     velocity_a -= exchange * mass_b
     velocity_b += exchange * mass_a
     # Retain elastic directions and permitted slower speeds, but cap
