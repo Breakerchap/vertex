@@ -1,0 +1,36 @@
+title: 03 - Trojan Horse;
+order: 3;
+11 x 7;
+
+throughput_medal: {any@d1: period=4; any@d2: period=4; any@d3: period=4};
+cost_medal: {240};
+star_medal: {any@d1: period=4.0; any@d2: period=4.0; any@d3: period=4.0; no_buildings: glass, filter, reflector};
+
+magnet: {x=6, y=3, fixed=pc};
+
+magnet: {x=6, y=2, fixed=pc};
+magnet: {x=6, y=4, fixed=pc};
+magnet: {x=6, y=1, fixed=pc};
+magnet: {x=6, y=5, fixed=pc};
+
+emitter: {x=0, y=3, E, [up_r, up_g], period=2.0, fixed=pr};
+
+emitter: {x=0, y=5, E, [neutrino], period=2.0, fixed=pr};
+emitter: {x=0, y=2, E, [electron], period=4.0, fixed=pr};
+emitter: {x=0, y=4, E, [electron], period=4.0, fixed=pr};
+
+detector: {x=0, y=1, [photon], fixed=p, id=d1};
+detector: {x=10, y=4, [up_r], fixed=p, id=d2};
+detector: {x=10, y=2, [down_g], fixed=p, id=d3};
+wall: {x=6, y=6, fixed=p};
+wall: {x=6, y=0, fixed=p};
+wall: {x=0, y=6, fixed=p};
+wall: {x=0, y=0, fixed=p};
+wall: {x=10, y=0, fixed=p};
+wall: {x=10, y=6, fixed=p};
+wall: {x=10, y=5, fixed=p};
+wall: {x=10, y=1, fixed=p};
+wall: {x=10, y=3, fixed=p};
+inventory: {reflector=16, magnet=32, glass=16, filter=16, pusher=32, rail=32};
+
+clear: {d1 AND d2 AND d3};

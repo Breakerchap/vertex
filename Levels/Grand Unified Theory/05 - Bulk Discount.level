@@ -1,4 +1,5 @@
 title: 05 - Bulk Discount;
+order: 5;
 9 x 8;
 
 throughput_medal: {any@d1: period=4; any@d2: period=8};
