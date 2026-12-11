@@ -154,6 +154,7 @@ func _draw() -> void:
   _refresh_placement_overlay()
   if level.is_empty() or level.has("error"):
     return
+  _refresh_rail_sprites()
   for x in range(level.width):
     for y in range(level.height):
       draw_texture_rect(TILE, Rect2(Vector2(x, y) * CELL - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL), false)
@@ -812,12 +813,19 @@ func _board_target(cell: Vector2i, world: Vector2) -> Node:
   var offset := to_local(world) - _cell_position(cell)
   var rail := _building_at(cell, "rail")
   var tool: String = external_palette.selected if editor_preview and is_instance_valid(external_palette) else _inventory_kind(selected_kind)
-  # The rail badge occupies the top-left corner of an otherwise shared tile.
-  if rail != null and (tool == "rail" or (offset.x < -CELL * 0.24 and offset.y < -CELL * 0.24)):
-    return rail
+  # The rail tool selects the track even when a building covers it.
+  if rail != null and tool == "rail": return rail
   if maxf(absf(offset.x), absf(offset.y)) >= CELL * 0.34:
     var edge := _building_at(cell, "edge_wall", _edge_facing(cell, world))
     if edge != null: return edge
+    if rail != null:
+      var direction := Vector2i(signi(int(offset.x)) if absf(offset.x) >= absf(offset.y) else 0,
+        signi(int(offset.y)) if absf(offset.y) > absf(offset.x) else 0)
+      var heading := RAILS.OFFSETS.find(direction)
+      if heading >= 0 and (rail.rail_connections & (1 << heading)) != 0 and minf(absf(offset.x), absf(offset.y)) <= CELL * 0.24:
+        return rail
+  # Keep access to fully covered, isolated rails without an extra badge.
+  if rail != null and offset.x < -CELL * 0.24 and offset.y < -CELL * 0.24: return rail
   var building := _building_at(cell)
   return building if building != null else rail
 
@@ -873,6 +881,15 @@ func cancel_board_gesture() -> void:
   mouse_panning = false
   touches.clear()
   _refresh_placement_overlay()
+
+func _refresh_rail_sprites() -> void:
+  var rails: Array[Node] = []
+  for building in buildings:
+    if is_instance_valid(building) and building.get_meta("kind", "") == "rail":
+      rails.append(building)
+  var masks := RAILS.connection_masks(rails)
+  for rail in masks:
+    rail.rail_connections = masks[rail]
 
 func _refresh_placement_overlay() -> void:
   if is_instance_valid(diagnostic_overlay): diagnostic_overlay.queue_redraw()
@@ -1170,6 +1187,10 @@ func _update_hud_actions() -> void:
   var has_selection := is_instance_valid(selected_building)
   var kind: String = selected_building.get_meta("kind") if has_selection else ""
   var action := {"magnet": "Flip polarity", "filter": "Change colour", "rail": "Reverse rail"}.get(kind, "") as String
+  if kind == "rail":
+    var track := RAILS.connected_rails(buildings, selected_building)
+    var reverse := track.any(func(rail: Node) -> bool: return rail.counterclockwise)
+    action = "CCW → CW" if reverse else "CW → CCW"
   var can_rotate: bool = has_selection and kind in CATALOG.ROTATABLE_KINDS and not selected_building.get_meta("fixed_rotation")
   rotate_left_button.disabled = simulating or not can_rotate
   rotate_left_button.visible = (action.is_empty() or kind == "filter") and (not compact_layout or not rotate_left_button.disabled)

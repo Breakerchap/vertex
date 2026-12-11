@@ -5,11 +5,12 @@ const SPRITES := {
   "gate": [preload("res://Buildings/GridDevices/gate_closed.png"), preload("res://Buildings/GridDevices/gate_open.png")],
   "glass": [preload("res://Buildings/GridDevices/glass.png")],
   "filter": [preload("res://Buildings/GridDevices/filter_red.png"), preload("res://Buildings/GridDevices/filter_green.png"), preload("res://Buildings/GridDevices/filter_blue.png")],
-  "rail": [preload("res://Buildings/GridDevices/rail_clockwise.png"), preload("res://Buildings/GridDevices/rail_counterclockwise.png")],
+  "rail": [preload("res://rail_single.png"), preload("res://rail_end.png"), preload("res://rail_bend.png"), preload("res://rail_straight.png")],
   "edge_wall": [preload("res://Buildings/GridDevices/edge_wall.png")],
   "holder": [preload("res://Buildings/GridDevices/holder.png")],
   "pusher": [preload("res://Buildings/GridDevices/pusher_down.png"), preload("res://Buildings/GridDevices/pusher_up.png")],
 }
+const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 const FILTER_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]
 
 @export var kind := "gate"
@@ -27,6 +28,13 @@ const FILTER_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN,
     counterclockwise = value
     queue_redraw()
 @export var starts_open := false
+
+# Bit order matches RailNetwork.OFFSETS: E, S, W, N.
+var rail_connections := 0:
+  set(value):
+    if rail_connections == value: return
+    rail_connections = value
+    queue_redraw()
 
 var gate_open := false
 var push_up := true
@@ -97,7 +105,17 @@ func next_push() -> Vector2:
   queue_redraw()
   return shift * GRID_SIZE
 
+func _draw_rail() -> void:
+  var rect := Rect2(-Vector2.ONE * GRID_SIZE * 0.5, Vector2.ONE * GRID_SIZE)
+  for part in RAILS.sprite_parts(rail_connections):
+    draw_set_transform(Vector2.ZERO, part.y * PI / 2.0)
+    draw_texture_rect(SPRITES["rail"][part.x], rect, false)
+  draw_set_transform(Vector2.ZERO)
+
 func _draw() -> void:
+  if kind == "rail":
+    _draw_rail()
+    return
   var variants: Array = SPRITES[kind]
   var variant := 0
   var label := ""
@@ -111,9 +129,6 @@ func _draw() -> void:
       tint = Particle.COLOUR_TINTS[FILTER_COLOURS[variant]]
       label = "Filter"
     "glass": label = "Glass"
-    "rail":
-      variant = int(counterclockwise)
-      label = "CCW" if counterclockwise else "CW"
     "holder": label = "Holder"
     "pusher":
       variant = int(not push_up)
@@ -132,12 +147,8 @@ func _draw() -> void:
     draw_set_transform(Vector2.ZERO, orientation * PI / 4.0)
   draw_texture_rect(texture, rect, false)
   if not _blank_textures[path]: return
-  if kind == "rail":
-    draw_rect(rect.grow(-6.0), tint, false, 3.0)
-    draw_string(ThemeDB.fallback_font, Vector2(-44.0, -28.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
-  else:
-    draw_rect(rect.grow(-8.0), Color(tint, 0.18))
-    draw_rect(rect.grow(-8.0), tint, false, 2.0)
-    var font := ThemeDB.fallback_font
-    var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-    draw_string(font, Vector2(-width * 0.5, 7), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, tint)
+  draw_rect(rect.grow(-8.0), Color(tint, 0.18))
+  draw_rect(rect.grow(-8.0), tint, false, 2.0)
+  var font := ThemeDB.fallback_font
+  var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+  draw_string(font, Vector2(-width * 0.5, 7), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, tint)

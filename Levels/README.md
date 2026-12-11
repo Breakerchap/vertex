@@ -23,7 +23,7 @@ Coordinates start at the bottom-left and ranges include both ends. Directions ar
 
 Rails cost $5 each when placed from inventory. They occupy a separate layer under ordinary buildings, so one rail and one building can share a tile. Orthogonally adjacent rails automatically connect. A completed closed circuit carries its buildings one tile per grid tick, simultaneously, retaining their facing and device state. Incomplete or ambiguous branched tracks remain stationary. A short rectangular circuit follows its outer perimeter. A holder also carries its held particle. Returning to build mode restores the original placement.
 
-Select an exposed rail, its top-left corner badge on a shared tile, or an existing rail using the rail tool. Rotate (Q or E) to reverse its connected circuit. In the level source, rails default to clockwise; an anticlockwise marker reverses its connected circuit. The editor can author the marker using the direction selector. A rotation-locked anticlockwise marker prevents players from reversing that circuit.
+Rails use the supplied single, end, bend and straight sprites, automatically oriented to the track. Select an exposed rail, the top-left corner of a shared tile, or an existing rail using the rail tool. Rotate (Q or E) to reverse its connected circuit; the build controls show the current direction. In the level source, rails default to clockwise; an anticlockwise marker reverses its connected circuit. The editor can author the marker using the direction selector. A rotation-locked anticlockwise marker prevents players from reversing that circuit.
 
 ```text
 rail: {x=1..2, y=1..2};

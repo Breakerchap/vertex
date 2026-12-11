@@ -5,6 +5,7 @@ const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const BOSON = preload("res://Particles/Boson/boson.gd")
 const FORECAST = preload("res://MainScene/simulation_forecast.gd")
 const RAIL = preload("res://Buildings/GridDevices/rail.tscn")
+const RAIL_NETWORK = preload("res://Buildings/GridDevices/rail_network.gd")
 const CELL := SimulationGrid.CELL
 var failures := 0
 var sim: ParticleSimulation
@@ -228,6 +229,8 @@ func _rails_and_forecast() -> void:
   var loop := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
   var rails: Array[Node] = []
   for cell in loop: rails.append(_device("rail", cell))
+  var masks := RAIL_NETWORK.connection_masks(rails)
+  _check(masks[rails[0]] == 3 and masks[rails[1]] == 6 and masks[rails[2]] == 12 and masks[rails[3]] == 9, "A closed loop should use the correct corner connections.")
   var rider := _device("holder", Vector2.ZERO)
   var second := _device("gate", Vector2.RIGHT, {"starts_open": true})
   var held := _particle("electron", Vector2.LEFT)
@@ -243,17 +246,27 @@ func _rails_and_forecast() -> void:
   rails[0].counterclockwise = true
   sim.step_simulation()
   _check(rider.position == Vector2.ZERO and second.position.is_equal_approx(Vector2.RIGHT * CELL), "One reversed rail should reverse the loop.")
+  _check(RAIL_NETWORK.connection_masks(rails) == masks, "Reversing travel must not change the rail shape.")
   forecast.dispose()
   _new_board()
+  rails.clear()
   for x in range(2):
     for y in range(3):
-      _device("rail", Vector2(x, y))
+      rails.append(_device("rail", Vector2(x, y)))
+  masks = RAIL_NETWORK.connection_masks(rails)
+  _check(masks[rails[1]] == 10 and masks[rails[4]] == 10, "A narrow circuit should use straight sprites rather than showing false cross-links.")
   rider = _device("pusher", Vector2(1, 1))
   sim.step_simulation()
   _check(rider.position.is_equal_approx(Vector2(1, 2) * CELL), "A narrow rectangular loop should follow its perimeter.")
   _new_board()
+  rails.clear()
   for cell in [Vector2.ZERO, Vector2.RIGHT, Vector2.RIGHT * 2.0]:
-    _device("rail", cell)
+    rails.append(_device("rail", cell))
+  masks = RAIL_NETWORK.connection_masks(rails)
+  _check(masks[rails[0]] == 1 and masks[rails[1]] == 5 and masks[rails[2]] == 4, "An open rail line should use both ends and a straight sprite.")
+  var expected := {0: Vector2i(0, 0), 1: Vector2i(1, 2), 2: Vector2i(1, 3), 4: Vector2i(1, 0), 8: Vector2i(1, 1), 3: Vector2i(2, 2), 6: Vector2i(2, 3), 12: Vector2i(2, 0), 9: Vector2i(2, 1), 5: Vector2i(3, 0), 10: Vector2i(3, 1)}
+  for mask in expected:
+    _check(RAIL_NETWORK.sprite_parts(mask) == [expected[mask]], "Rail sprite and rotation must match mask %d." % mask)
   rider = _device("holder", Vector2.RIGHT)
   sim.step_simulation()
   _check(rider.position.is_equal_approx(Vector2.RIGHT * CELL), "An incomplete rail loop should remain stationary.")

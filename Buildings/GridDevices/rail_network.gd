@@ -11,6 +11,57 @@ static func destinations(rails: Array[Node]) -> Dictionary:
   _map_track(track, next_cells)
   return next_cells
 
+## Render the actual perimeter for a closed circuit, not every adjacent tile.
+## For unfinished networks, show the available orthogonal connections instead.
+static func connection_masks(rails: Array[Node]) -> Dictionary:
+  var track := {}
+  for rail in rails:
+    track[_cell(rail)] = rail
+  var linked := {}
+  var routes := destinations(rails)
+  for origin in routes:
+    var destination: Vector2i = routes[origin]
+    var heading := OFFSETS.find(destination - origin)
+    linked[origin] = int(linked.get(origin, 0)) | (1 << heading)
+    linked[destination] = int(linked.get(destination, 0)) | (1 << posmod(heading + 2, 4))
+  var masks := {}
+  for cell in track:
+    var mask := int(linked.get(cell, 0))
+    if not linked.has(cell):
+      for heading in range(OFFSETS.size()):
+        if track.has(cell + OFFSETS[heading]): mask |= 1 << heading
+    masks[track[cell]] = mask
+  return masks
+
+## Each part is (sprite index, clockwise quarter turns).
+## Original artwork: end opens W; bend opens W+N; straight opens E+W.
+static func sprite_parts(mask: int) -> Array[Vector2i]:
+  match mask:
+    0: return [Vector2i(0, 0)]
+    1: return [Vector2i(1, 2)]
+    2: return [Vector2i(1, 3)]
+    4: return [Vector2i(1, 0)]
+    8: return [Vector2i(1, 1)]
+    3: return [Vector2i(2, 2)]
+    6: return [Vector2i(2, 3)]
+    12: return [Vector2i(2, 0)]
+    9: return [Vector2i(2, 1)]
+    5: return [Vector2i(3, 0)]
+    10: return [Vector2i(3, 1)]
+  # Junctions have no dedicated artwork and cannot carry riders. Compose
+  # the supplied straight/end sprites to show all available connections.
+  var parts: Array[Vector2i] = []
+  if (mask & 5) == 5:
+    parts.append(Vector2i(3, 0))
+    mask &= ~5
+  if (mask & 10) == 10:
+    parts.append(Vector2i(3, 1))
+    mask &= ~10
+  for heading in range(4):
+    if mask & (1 << heading):
+      parts.append(Vector2i(1, posmod(heading + 2, 4)))
+  return parts
+
 ## Include the selected rail and all its orthogonally connected neighbours.
 static func connected_rails(buildings: Array[Node], selected: Node) -> Array[Node]:
   var track := {}

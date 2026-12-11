@@ -1,7 +1,6 @@
 extends Node2D
 
 const CATALOG = preload("res://Buildings/building_catalog.gd")
-const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 
 const EVENT_COLOURS := {
   "reflection": Color("8fc7ff"),
@@ -39,7 +38,6 @@ func _process(delta: float) -> void:
 func _draw() -> void:
   var game = get_parent()
   if game.level.is_empty() or game.level.has("error"): return
-  _draw_rails(game.buildings)
   if not game.simulating:
     for building in game.buildings:
       if not is_instance_valid(building): continue
@@ -99,37 +97,6 @@ func _draw() -> void:
     draw_arc(at, 11.0 + (2.0 - float(event.life)) * 7.0, 0, TAU, 24, shade, 2.5)
     draw_circle(at, 3.0, shade)
 
-
-## Show connected rail ends and travel arrows above the riders, without
-## covering their artwork. The small corner badge also acts as the rail hit area.
-func _draw_rails(buildings: Array[Node]) -> void:
-  var rails: Array[Node] = []
-  var cells := {}
-  var cell_size := SimulationGrid.CELL
-  for building in buildings:
-    if not is_instance_valid(building) or building.get_meta("kind", "") != "rail": continue
-    rails.append(building)
-    cells[Vector2i((building.global_position / cell_size).round())] = building
-  var destinations := RAILS.destinations(rails)
-  var tint := Color("8cb9d6")
-  for cell in cells:
-    var rail: Node2D = cells[cell]
-    var at := to_local(rail.global_position)
-    var badge := Rect2(at - Vector2.ONE * cell_size * 0.46, Vector2.ONE * cell_size * 0.19)
-    draw_rect(badge, Color("243747"))
-    draw_rect(badge, tint, false, 2.0)
-    draw_line(badge.position + Vector2(4, 4), badge.end - Vector2(4, 4), tint, 2.0, true)
-    draw_line(badge.position + Vector2(4, 11), badge.position + Vector2(11, 4), tint, 2.0, true)
-    for offset in RAILS.OFFSETS:
-      if not cells.has(cell + offset): continue
-      var direction := Vector2(offset)
-      draw_line(at + direction * cell_size * 0.36, at + direction * cell_size * 0.5, tint, 4.0, true)
-    if destinations.has(cell):
-      var direction := Vector2(destinations[cell] - cell)
-      var tip := at + direction * cell_size * 0.47
-      var side := direction.orthogonal() * 6.0
-      var tail := tip - direction * 10.0
-      draw_colored_polygon(PackedVector2Array([tip, tail + side, tail - side]), Color("c5ebff"))
 
 func _outline(kind: String, at: Vector2, facing: String) -> Rect2:
   var cell := SimulationGrid.CELL
