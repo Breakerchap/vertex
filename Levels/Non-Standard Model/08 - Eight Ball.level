@@ -1,0 +1,69 @@
+title: 08 - Eight Ball;
+15 x 9;
+
+throughput_medal: {period=4};
+cost_medal: {30};
+star_medal: {any: period=2};
+
+detector: {x=0, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p}
+
+
+
+
+
+edge_wall: {x=13, y=0, S, fixed=pr};
+edge_wall: {x=12, y=0, S, fixed=pr};
+edge_wall: {x=11, y=0, S, fixed=pr};
+edge_wall: {x=10, y=0, S, fixed=pr};
+edge_wall: {x=9, y=0, S, fixed=pr};
+edge_wall: {x=8, y=0, S, fixed=pr};
+edge_wall: {x=6, y=0, S, fixed=pr};
+edge_wall: {x=4, y=0, S, fixed=pr};
+edge_wall: {x=5, y=0, S, fixed=pr};
+edge_wall: {x=3, y=0, S, fixed=pr};
+edge_wall: {x=2, y=0, S, fixed=pr};
+edge_wall: {x=1, y=0, S, fixed=pr};
+
+edge_wall: {x=0, y=2, W, fixed=pr}
+
+edge_wall: {x=0, y=3, W, fixed=pr};
+edge_wall: {x=0, y=4, W, fixed=pr};
+edge_wall: {x=0, y=5, W, fixed=pr};
+edge_wall: {x=0, y=6, W, fixed=pr};
+edge_wall: {x=0, y=7, W, fixed=pr};
+edge_wall: {x=0, y=1, W, fixed=pr}
+edge_wall: {x=1, y=8, N, fixed=pr}
+edge_wall: {x=2, y=8, N, fixed=pr};
+edge_wall: {x=3, y=8, N, fixed=pr};
+edge_wall: {x=4, y=8, N, fixed=pr};
+edge_wall: {x=5, y=8, N, fixed=pr};
+edge_wall: {x=6, y=8, N, fixed=pr};
+edge_wall: {x=8, y=8, N, fixed=pr};
+edge_wall: {x=9, y=8, N, fixed=pr};
+edge_wall: {x=10, y=8, N, fixed=pr};
+edge_wall: {x=11, y=8, N, fixed=pr};
+edge_wall: {x=12, y=8, N, fixed=pr};
+edge_wall: {x=13, y=8, N, fixed=pr};
+edge_wall: {x=14, y=7, E, fixed=pr}
+edge_wall: {x=14, y=6, E, fixed=pr};
+edge_wall: {x=14, y=5, E, fixed=pr};
+edge_wall: {x=14, y=4, E, fixed=pr};
+edge_wall: {x=14, y=3, E, fixed=pr};
+edge_wall: {x=14, y=2, E, fixed=pr};
+edge_wall: {x=14, y=1, E, fixed=pr};
+
+stray_particle: {x=11, y=6, REST, [neutron], fixed=pr};
+stray_particle: {x=11, y=2, REST, [neutron], fixed=pr};
+stray_particle: {x=11, y=4, REST, [neutron], fixed=pr};
+stray_particle: {x=10, y=4, REST, [z_boson], fixed=pr};
+stray_particle: {x=10, y=3, REST, [delta_minus], fixed=pr};
+stray_particle: {x=10, y=5, REST, [delta_minus], fixed=pr};
+stray_particle: {x=11, y=5, REST, [delta_plus], fixed=pr};
+stray_particle: {x=11, y=3, REST, [delta_plus], fixed=pr};
+stray_particle: {x=9, y=4, REST, [proton], fixed=pr};
+stray_particle: {x=3, y=4, E, [z_boson]}
+detector: {x=7, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
+detector: {x=14, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
+detector: {x=14, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
+detector: {x=7, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
+detector: {x=0, y=0, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};

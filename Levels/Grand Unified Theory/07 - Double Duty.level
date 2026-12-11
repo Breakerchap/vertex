@@ -1,0 +1,18 @@
+title: 07 - Double Duty;
+12 x 10; 
+
+throughput_medal: {any@d1: period=4; any@d2: period=1.6};
+cost_medal: {120};
+star_medal: {any@d1: period=4; any@d2: period=1};
+
+
+emitter: {x=4, y=9, S, [muon], period=4.0, fixed=pr};
+emitter: {x=7, y=9, S, [anti_neutrino], period=2.0, fixed=pr};
+
+emitter: {x=11, y=5, W, [up_r], period=2.0, fixed=pr}
+
+
+detector: {x=0, y=9, [pion_plus], fixed=p, id=d1};
+detector: {x=11, y=0, [photon], fixed=p, id=d2}
+clear: {d1 AND d2};
+inventory: {reflector=16, magnet=32, glass=16, filter=8, pusher=32};
