@@ -643,6 +643,7 @@ func _load_initial_board() -> void:
   area_origin = Vector2i(-1, -1)
   for index in range(level.buildings.size()):
     _place_building(level.buildings[index], false, index)
+  gravity = level.get("gravity", Vector2.ZERO)
   level_bounds_enabled = true
   level_bounds = Rect2(-CELL * 0.5, -CELL * 0.5, level.width * CELL, level.height * CELL)
   _clear_stats()

@@ -8,6 +8,18 @@ const SOLUTION = preload("res://Levels/level_solution.gd")
 
 func _ready() -> void:
   _check_rate_migration()
+  var gravity_source := "3 x 3; goal: {electron: 1, 1, 1};"
+  assert(PARSER.parse(gravity_source).gravity == Vector2.ZERO)
+  for i in range(SimulationGrid.DIRECTIONS.size()):
+    var with_gravity := gravity_source + "\ngravity: %s, 0.5;" % SimulationGrid.DIRECTIONS[i]
+    var parsed_gravity := PARSER.parse(with_gravity)
+    assert(not parsed_gravity.has("error"), str(parsed_gravity))
+    assert(parsed_gravity.gravity.is_equal_approx(SimulationGrid.VECTORS[i].normalized() * 0.5))
+  assert(PARSER.parse(gravity_source + " gravity: nE, 0.5;").gravity.is_equal_approx(Vector2(1, -1).normalized() * 0.5))
+  assert(PARSER.parse(gravity_source + "\n# gravity: NE, 0.5;").gravity == Vector2.ZERO)
+  assert(PARSER.parse(gravity_source + "\ngravity: S, 0;").gravity == Vector2.ZERO)
+  for invalid in ["BAD, 0.5;", "N, -0.5;", "N, bad;", "N;", "N, 0.5", "N, 0.5;\ngravity: S, 1;"]:
+    assert(PARSER.parse(gravity_source + "\ngravity: " + invalid).has("error"), invalid)
   var scoped := PARSER.parse("3 x 3; clear: {a AND b}; rate_medal: {photon@a: 1/step; photon@b: 1/step}; cost_medal: {0}; star_medal: {[up OR down]@a: 1/step}; detector: {x=0,y=0,[photon OR up],id=a}; detector: {x=2,y=2,[photon],id=b};")
   assert(not scoped.has("error"), str(scoped))
   assert(scoped.clear_ids == ["a", "b"])
