@@ -53,6 +53,8 @@ var level_override: Dictionary = {}
 var external_palette: PanelContainer
 var editor_tool_panel: Control
 var diagnostic_overlay
+var _rail_preview_arrows := {}
+var _last_rail_arrows := {}
 var undo_history: Array[Dictionary] = []
 var redo_history: Array[Dictionary] = []
 var editor_bottom_inset := 190.0
@@ -629,6 +631,7 @@ func _load_initial_board() -> void:
   cancel_pending_steps()
   simulating = false
   completed = false
+  reset_step_clock()
   _clear_particles()
   _clear_buildings()
   inventory = level.inventory.duplicate(true)
@@ -884,12 +887,17 @@ func cancel_board_gesture() -> void:
 
 func _refresh_rail_sprites() -> void:
   var rails: Array[Node] = []
+  var riders: Array[Node] = []
   for building in buildings:
-    if is_instance_valid(building) and building.get_meta("kind", "") == "rail":
-      rails.append(building)
+    if not is_instance_valid(building): continue
+    var kind: String = building.get_meta("kind", "")
+    if kind == "rail": rails.append(building)
+    elif kind not in ["edge_wall", "stray_particle"]: riders.append(building)
   var masks := RAILS.connection_masks(rails)
   for rail in masks:
     rail.rail_connections = masks[rail]
+  if not simulating:
+    _rail_preview_arrows = RAILS.plan(rails, riders, {}).arrows
 
 func _refresh_placement_overlay() -> void:
   if is_instance_valid(diagnostic_overlay): diagnostic_overlay.queue_redraw()
@@ -1263,6 +1271,8 @@ func begin_run() -> void:
   _clear_particles()
   _clear_stats()
   reset_step_clock()
+  _rail_arrows = _rail_preview_arrows
+  _last_rail_arrows = {}
   for building in buildings:
     match building.get_meta("kind"):
       "emitter":
@@ -1286,6 +1296,7 @@ func stop_to_build() -> void:
   _clear_stats()
   completed = false
   _refresh_ui()
+  queue_redraw()
 
 func restart_run() -> void:
   if not simulating: return
@@ -1346,6 +1357,9 @@ func _on_particle_detected(name: String, detector_id := "") -> void:
 
 func _on_simulation_stepped(delta: float) -> void:
   if not simulating: return
+  if _last_rail_arrows != _rail_arrows:
+    _last_rail_arrows = _rail_arrows
+    _refresh_placement_overlay()
   elapsed += delta
   var first_detection := not completed and _clear_requirement_met()
   if first_detection or star_hits_changed:

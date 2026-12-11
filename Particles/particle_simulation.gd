@@ -29,6 +29,13 @@ var _pending_time := 0.0
 var _accumulated_time := 0.0
 var _step_phase := 0.0
 var _ticks_into_step := 0
+# Rail travel is planned at the beginning of each grid tick. The logical
+# board stays on exact cell centres; only the canvas transforms interpolate.
+var _rail_directions := {}
+var _rail_moves := {}
+var _rail_arrows := {}
+var _rail_plan_ready := false
+var _rail_visual_offsets := {}
 var level_bounds_enabled := false
 var level_bounds: Rect2
 var track_particle_paths := false
@@ -74,9 +81,50 @@ func cancel_pending_steps() -> void:
   set_physics_process(running)
 
 func reset_step_clock() -> void:
+  _clear_rail_visuals()
+  _rail_directions.clear()
+  _rail_moves.clear()
+  _rail_arrows = {}
+  _rail_plan_ready = false
   _step_phase = 0.0
   _ticks_into_step = 0
   _accumulated_time = 0.0
+
+## Update only the rendering transform, never the physics transform or the
+## tile lookup. Children (sprites, previews and labels) follow automatically.
+func _set_rail_visual_offset(node: Node2D, offset: Vector2) -> void:
+  if not is_instance_valid(node) or not node.is_inside_tree(): return
+  node.force_update_transform()
+  var visual := node.transform
+  var parent := node.get_parent() as Node2D
+  if parent != null:
+    visual.origin += parent.to_local(node.global_position + offset) - node.position
+  else:
+    visual.origin += offset
+  RenderingServer.canvas_item_set_transform(node.get_canvas_item(), visual)
+
+func _clear_rail_visuals() -> void:
+  for node in _rail_visual_offsets:
+    if is_instance_valid(node): _set_rail_visual_offset(node, Vector2.ZERO)
+  _rail_visual_offsets.clear()
+
+func _sync_rail_visuals() -> void:
+  if not is_visible_in_tree(): return
+  var offsets := {}
+  if _step_phase > EPSILON:
+    for building in _rail_moves:
+      if not is_instance_valid(building): continue
+      var target := Vector2(_rail_moves[building]) * SimulationGrid.CELL
+      offsets[building] = (target - building.global_position) * _step_phase
+    if not offsets.is_empty():
+      for particle in _particles():
+        if is_instance_valid(particle.held_by) and offsets.has(particle.held_by):
+          offsets[particle] = offsets[particle.held_by]
+  for node in _rail_visual_offsets:
+    if is_instance_valid(node) and not offsets.has(node): _set_rail_visual_offset(node, Vector2.ZERO)
+  for node in offsets:
+    _set_rail_visual_offset(node, offsets[node])
+  _rail_visual_offsets = offsets
 
 ## Advance time in simulation steps, resolving contacts at least once per tick.
 func step_simulation(steps: float = 1.0) -> void:
@@ -99,6 +147,12 @@ func _simulate_tick(time: float) -> void:
       _:
         riders.append(building)
         tiles[building.global_position] = building
+
+  if not rails.is_empty() and not _rail_plan_ready:
+    var plan := RAILS.plan(rails, riders, _rail_directions)
+    _rail_moves = plan.moves
+    _rail_arrows = plan.arrows
+    _rail_plan_ready = true
 
   for emitter in _active_descendants("particle_emitters"):
     emitter.step_emission(time)
@@ -126,13 +180,17 @@ func _simulate_tick(time: float) -> void:
     _step_phase = 0.0
     _ticks_into_step = (_ticks_into_step + 1) % SimulationGrid.GRID_TICKS_PER_STEP
     if not rails.is_empty():
-      RAILS.advance(rails, riders)
+      RAILS.apply_moves(_rail_moves)
       for particle in _particles():
         if is_instance_valid(particle.held_by):
           particle.global_position = particle.held_by.global_position
           if particle.free_flight: particle.flight_cell = particle.global_position
           if particle.flavour == Particle.Flavour.GLUON:
             (particle as BOSON).record_path([])
+      _rail_moves.clear()
+      _rail_plan_ready = false
+  if not rails.is_empty() or not _rail_visual_offsets.is_empty():
+    _sync_rail_visuals()
   simulation_stepped.emit(time / SimulationGrid.GRID_TICKS_PER_STEP)
 
 func _advance_legacy_motion(particles: Array[Particle], time: float, obstacles: Array[Node], tiles: Dictionary, pulled_contacts: Array[Dictionary]) -> void:

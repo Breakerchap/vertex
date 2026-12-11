@@ -38,6 +38,8 @@ func _process(delta: float) -> void:
 func _draw() -> void:
   var game = get_parent()
   if game.level.is_empty() or game.level.has("error"): return
+  var arrows: Dictionary = game._rail_arrows if game.simulating else game._rail_preview_arrows
+  _draw_rail_arrows(arrows)
   if not game.simulating:
     for building in game.buildings:
       if not is_instance_valid(building): continue
@@ -97,6 +99,21 @@ func _draw() -> void:
     draw_arc(at, 11.0 + (2.0 - float(event.life)) * 7.0, 0, TAU, 24, shade, 2.5)
     draw_circle(at, 3.0, shade)
 
+
+## A small translucent chevron on the outgoing edge of each rail tile.
+## Keep the arrow clear of the centre, where the rider artwork sits.
+func _draw_rail_arrows(arrows: Dictionary) -> void:
+  var cell_size := SimulationGrid.CELL
+  var tint := Color(0.96, 0.98, 1.0, 0.48)
+  var shadow := Color(0.08, 0.11, 0.15, 0.32)
+  for cell in arrows:
+    var direction := Vector2(arrows[cell])
+    var at := to_local(Vector2(cell) * cell_size) + direction * cell_size * 0.39
+    var side := direction.orthogonal() * cell_size * 0.047
+    var tip := at + direction * cell_size * 0.042
+    var tail := at - direction * cell_size * 0.042
+    draw_polyline(PackedVector2Array([tail + side, tip, tail - side]), shadow, 4.0, true)
+    draw_polyline(PackedVector2Array([tail + side, tip, tail - side]), tint, 2.2, true)
 
 func _outline(kind: String, at: Vector2, facing: String) -> Rect2:
   var cell := SimulationGrid.CELL

@@ -31,6 +31,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
   shadow.level_bounds = source.level_bounds
   shadow._step_phase = source._step_phase
   shadow._ticks_into_step = source._ticks_into_step
+  shadow._rail_directions = source._rail_directions.duplicate()
   shadow.hide()
   source.get_tree().root.add_child(shadow)
   shadow.set_physics_process(false)
@@ -127,7 +128,7 @@ func _cycle_state() -> PackedByteArray:
   var particle_indices := {}
   for i in range(buildings.size()): building_indices[buildings[i]] = i
   for i in range(particles.size()): particle_indices[particles[i]] = i
-  var state: Array = [shadow._step_phase, shadow._ticks_into_step]
+  var state: Array = [shadow._step_phase, shadow._ticks_into_step, shadow._rail_directions]
   var devices: Array = []
   for building in buildings:
     var kind: String = building.get_meta("kind", building.get_meta("device", ""))
