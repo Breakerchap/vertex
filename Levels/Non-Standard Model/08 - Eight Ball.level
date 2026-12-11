@@ -1,11 +1,12 @@
 title: 08 - Eight Ball;
 15 x 9;
 
-throughput_medal: {period=4};
+clear: {any: count=10};
+throughput_medal: {time=40};
 cost_medal: {30};
-star_medal: {any: period=2};
+star_medal: {time: 25};
 
-detector: {x=0, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p}
+detector: {x=0, y=8, [proton OR neutron OR delta_minus OR delta_plus OR z_boson], fixed=p};
 
 
 

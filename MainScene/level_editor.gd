@@ -71,6 +71,9 @@ var settings_dialog: AcceptDialog
 var title_input: LineEdit
 var rotation_input: OptionButton
 var throughput_medal_input: LineEdit
+var clear_settings: VBoxContainer
+var throughput_settings: VBoxContainer
+var star_settings: VBoxContainer
 var detector_options: Array[Dictionary] = []
 var clear_mode_input: OptionButton
 var clear_detectors: VBoxContainer
@@ -344,32 +347,38 @@ func _build_settings_dialog() -> void:
   rotation_input.add_item("8 directions (45 degrees)", 8)
   rotation_input.add_item("4 directions (90 degrees)", 4)
   settings_column.add_child(rotation_input)
+  clear_settings = VBoxContainer.new()
+  settings_column.add_child(clear_settings)
   var clear_title := UI.label("Level completion")
   UI.heading(clear_title)
-  settings_column.add_child(clear_title)
+  clear_settings.add_child(clear_title)
   clear_mode_input = OptionButton.new()
   clear_mode_input.add_item("Any detector (default)")
   clear_mode_input.add_item("All selected detectors")
   clear_mode_input.add_item("Any selected detector")
-  settings_column.add_child(clear_mode_input)
+  clear_settings.add_child(clear_mode_input)
   clear_detectors = VBoxContainer.new()
-  settings_column.add_child(clear_detectors)
+  clear_settings.add_child(clear_detectors)
   clear_mode_input.item_selected.connect(func(index: int) -> void: clear_detectors.visible = index != 0)
-  _medal_heading(settings_column, "throughput")
-  throughput_medal_input = _medal_field(settings_column, "Maximum average ticks per particle (optional with output conditions)", "e.g. 2")
+  throughput_settings = VBoxContainer.new()
+  settings_column.add_child(throughput_settings)
+  _medal_heading(throughput_settings, "throughput")
+  throughput_medal_input = _medal_field(throughput_settings, "Maximum average ticks per particle (optional with output conditions)", "e.g. 2")
   throughput_outputs = VBoxContainer.new()
-  settings_column.add_child(throughput_outputs)
-  UI.button(settings_column, "+ Output condition", func() -> void: _add_star_output(throughput_outputs))
+  throughput_settings.add_child(throughput_outputs)
+  UI.button(throughput_settings, "+ Output condition", func() -> void: _add_star_output(throughput_outputs))
   _medal_heading(settings_column, "cost")
   cost_medal_input = _medal_field(settings_column, "Build for this amount or less", "e.g. 30")
-  _medal_heading(settings_column, "star")
+  star_settings = VBoxContainer.new()
+  settings_column.add_child(star_settings)
+  _medal_heading(star_settings, "star")
   var star_help := UI.label("All conditions in any one set must be met.")
   UI.muted(star_help)
   star_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-  settings_column.add_child(star_help)
+  star_settings.add_child(star_help)
   star_rules = VBoxContainer.new()
-  settings_column.add_child(star_rules)
-  UI.button(settings_column, "+ Add alternative", func() -> void: _add_star_rule())
+  star_settings.add_child(star_rules)
+  UI.button(star_settings, "+ Add alternative", func() -> void: _add_star_rule())
   var inventory_title := UI.label("Starting inventory")
   UI.heading(inventory_title)
   settings_column.add_child(inventory_title)
@@ -1396,6 +1405,7 @@ func _remove_detector_objectives(updated: String, deleted: PackedStringArray) ->
     var kind := span.get_string(1).to_lower()
     var replacement := ""
     if kind == "clear":
+      if parsed.has("clear_count"): continue
       var clauses := PackedStringArray()
       for id in parsed.clear_ids:
         if id not in deleted: clauses.append(_clear_clause(id))
@@ -1567,6 +1577,7 @@ func _star_body(rule: Dictionary) -> String:
   var conditions := PackedStringArray()
   for key in rule.periods:
     conditions.append("%s: period=%s" % [rule.targets.get(key, key), PARSER.format_period(rule.periods[key])])
+  if rule.has("time"): conditions.append("time: " + PARSER.format_period(rule.time))
   if rule.has("cost"): conditions.append("cost: " + _medal_value(rule.cost))
   if not rule.no_buildings.is_empty(): conditions.append("no_buildings: " + ", ".join(rule.no_buildings))
   if rule.hit_stars: conditions.append("hit_stars: true")
@@ -1613,14 +1624,23 @@ func _read_particle_condition(fields: Dictionary) -> String:
   return "[" + target + "]" if fields.bracketed or not PARSER._valid_particle(target) else target
 
 func _throughput_body(data: Dictionary) -> String:
+  if data.has("throughput_time"): return "time=" + PARSER.format_period(data.throughput_time)
   if not data.has("throughput_rule"): return "period=" + PARSER.format_period(data.medals.throughput)
   var parts := PackedStringArray()
   for key in data.throughput_rule.periods:
     parts.append("%s: period=%s" % [data.throughput_rule.targets.get(key, key), PARSER.format_period(data.throughput_rule.periods[key])])
   return "; ".join(parts)
 
+func _file_only_star() -> bool:
+  for rule in parsed.medals.star:
+    if rule.has("time"): return true
+  return false
+
 func _open_settings() -> void:
   if parsed.has("error") or parsed.is_empty(): return
+  clear_settings.visible = not parsed.has("clear_count")
+  throughput_settings.visible = not parsed.has("throughput_time")
+  star_settings.visible = not _file_only_star()
   _clear_children(star_rules)
   _clear_children(throughput_outputs)
   _clear_children(clear_detectors)
@@ -1639,7 +1659,8 @@ func _open_settings() -> void:
       if key == "any": throughput_medal_input.text = PARSER.format_period(parsed.throughput_rule.periods[key])
       else: _add_star_output(throughput_outputs, parsed.throughput_rule.targets.get(key, key), parsed.throughput_rule.periods[key])
   cost_medal_input.text = _medal_value(parsed.medals.cost)
-  for rule in parsed.medals.star: _add_star_rule(rule)
+  if star_settings.visible:
+    for rule in parsed.medals.star: _add_star_rule(rule)
   for kind in inventory_fields:
     inventory_fields[kind].value = int(parsed.inventory.get(kind, 0))
   _clear_children(inventory_pieces)
@@ -1689,12 +1710,15 @@ func _apply_settings() -> void:
   var throughput_parts := _read_output_rows(throughput_outputs)
   if not settings_error.text.is_empty(): return
   var throughput_body := PARSER.editor_period_text(throughput_medal_input.text)
-  if not throughput_parts.is_empty():
+  if parsed.has("throughput_time"):
+    throughput_body = _throughput_body(parsed)
+  elif not throughput_parts.is_empty():
     if not throughput_body.is_empty(): throughput_parts.insert(0, "any: " + throughput_body)
     throughput_body = "; ".join(throughput_parts)
   var new_star_bodies := PackedStringArray()
   var old_star_bodies := PackedStringArray()
   for rule in parsed.medals.star: old_star_bodies.append(_star_body(rule))
+  if _file_only_star(): new_star_bodies = old_star_bodies.duplicate()
   for panel in star_rules.get_children():
     if panel.is_queued_for_deletion(): continue
     var fields: Dictionary = panel.get_meta("rule")
@@ -1758,6 +1782,7 @@ func _apply_settings() -> void:
     var kind := item.get_string(1).to_lower()
     if kind == "clear":
       found_clear = true
+      if parsed.has("clear_count"): continue
       if clear_body != old_clear_body:
         var declaration := "clear: {%s};" % clear_body if not clear_body.is_empty() else ""
         edits.append({"span": item, "text": declaration})

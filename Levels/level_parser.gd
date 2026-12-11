@@ -76,17 +76,24 @@ static func parse(source: String) -> Dictionary:
           return result
         old_goals.append(result)
       "clear":
-        if data.has("clear_ids"): return {"error": "Duplicate clear declaration."}
+        if data.has("clear_ids") or data.has("clear_count"): return {"error": "Duplicate clear declaration."}
         var clear_rule := _parse_clear(body)
         if clear_rule.has("error"): return clear_rule
         data.merge(clear_rule)
       "rate_medal", "throughput_medal", "cost_medal":
         var medal := "cost" if kind == "cost_medal" else "throughput"
         if data.medals.has(medal): return {"error": "Duplicate " + medal + " medal declaration."}
+        var assignment := body.strip_edges().split("=", true, 1)
+        if medal == "throughput" and assignment.size() == 2 and assignment[0].strip_edges().to_lower() == "time":
+          var time_limit := _parse_period(assignment[1])
+          if time_limit <= 0.0: return {"error": "The timed Throughput medal needs a positive time in grid ticks."}
+          data.throughput_time = time_limit
+          data.medals.throughput = DEFAULT_PERIOD
+          continue
         if medal == "throughput" and ":" in body:
           var rule := _parse_star_medal(body, kind == "throughput_medal")
           if rule.has("error"): return rule
-          if rule.periods.is_empty() or rule.has("cost") or rule.hit_stars or not rule.no_buildings.is_empty():
+          if rule.periods.is_empty() or rule.has("cost") or rule.has("time") or rule.hit_stars or not rule.no_buildings.is_empty():
             return {"error": "The Throughput medal accepts only output conditions."}
           data.throughput_rule = rule
           data.medals.throughput = float(rule.periods.get("any", DEFAULT_PERIOD))
@@ -147,6 +154,10 @@ static func parse(source: String) -> Dictionary:
       detector_ids[id] = true
   for id in data.get("clear_ids", []):
     if not detector_ids.has(id): return {"error": "Unknown detector in clear objective: " + id}
+  if data.has("clear_count"):
+    var target: String = data.clear_count.key
+    if "@" in target and not detector_ids.has(target.get_slice("@", 1)):
+      return {"error": "Unknown detector in count objective: " + target.get_slice("@", 1)}
   var rules: Array = data.medals.star.duplicate()
   if data.has("throughput_rule"): rules.append(data.throughput_rule)
   for rule in rules:
@@ -166,6 +177,19 @@ static func _valid_detector_id(id: String) -> bool:
   return id not in ["and", "or", "any"] and pattern.search(id) != null
 
 static func _parse_clear(body: String) -> Dictionary:
+  # File-only finite objective. Count actual accepted detections, not live particles.
+  if ":" in body:
+    var parts := body.split(":", true, 1)
+    var assignment := parts[1].strip_edges().split("=", true, 1)
+    if assignment.size() != 2 or assignment[0].strip_edges().to_lower() != "count":
+      return {"error": "Use clear: {any: count=8} for a finite detection objective."}
+    var amount := assignment[1].strip_edges()
+    if not amount.is_valid_int() or int(amount) <= 0:
+      return {"error": "The clear count must be a positive integer."}
+    var target := _parse_output_target(parts[0].strip_edges())
+    if target.has("error"): return target
+    target.count = int(amount)
+    return {"clear_count": target}
   var separators := RegEx.new()
   separators.compile("(?i)\\[[^\\]]*\\]|\\b(?:and|or)\\b")
   var clauses := PackedStringArray()
@@ -231,7 +255,7 @@ static func _parse_star_medal(body: String, bare_periods := false) -> Dictionary
     var target := parts[0].strip_edges()
     var value := parts[1].strip_edges()
     var key := target.to_lower()
-    if key not in ["cost", "no_buildings", "hit_stars", "any"]:
+    if key not in ["cost", "no_buildings", "hit_stars", "any", "time"]:
       var output := _parse_output_target(target)
       if output.has("error"): return output
       key = output.key
@@ -246,6 +270,10 @@ static func _parse_star_medal(body: String, bare_periods := false) -> Dictionary
         var cost_limit := _parse_cost_limit(value)
         if cost_limit < 0.0: return {"error": "The Star medal cost limit must be nonnegative."}
         rule.cost = cost_limit
+      "time":
+        var time_limit := _parse_period(value)
+        if time_limit <= 0.0: return {"error": "The timed Star medal needs a positive time in grid ticks."}
+        rule.time = time_limit
       "no_buildings":
         for name in value.split(","):
           var kind := building_kind(name.strip_edges())
@@ -506,12 +534,13 @@ static func migrate_rates(source: String) -> String:
       if kind == "rate_medal":
         edits.append({"start": block.get_start(1), "end": block.get_end(1), "text": "throughput_medal"})
       if kind in ["rate_medal", "throughput_medal"] and not ":" in body:
-        _output_period_edit(edits, body, start, kind == "throughput_medal")
+        if not body.strip_edges().to_lower().begins_with("time") or not "=" in body:
+          _output_period_edit(edits, body, start, kind == "throughput_medal")
         continue
       var offset := start
       for clause in body.split(";"):
         var colon := clause.find(":")
-        if colon >= 0 and clause.left(colon).strip_edges().to_lower() not in ["cost", "no_buildings", "hit_stars"]:
+        if colon >= 0 and clause.left(colon).strip_edges().to_lower() not in ["cost", "no_buildings", "hit_stars", "time"]:
           var value := clause.substr(colon + 1)
           if kind == "goal":
             var value_offset := offset + colon + 1

@@ -72,7 +72,18 @@ Use `OR` between clear detectors to make them alternatives. To require both an e
 
 Deleting a detector in the editor removes its clear and medal conditions. If no named clear detectors remain, any detector can clear the level. A Throughput or Star medal that loses its last condition uses the corresponding new-level threshold.
 
-Completing the clear objective starts a background simulation of the build. Output meters and throughput-based medals use the same forecast. It measures full cycles when the output repeats and averages a later window when the pattern is irregular. The display uses average ticks per detected particle, independent of playback speed. The output bar fills as the measured period approaches or improves on the maximum.
+For finite-particle puzzles, the following source-only objectives are available (they have no visual settings controls):
+
+```text
+clear: {any: count=10};
+throughput_medal: {time=40};
+cost_medal: {30};
+star_medal: {time: 25};
+```
+
+The clear count is the number of accepted detections, pooled across detectors. A particle name, particle expression, or scoped target such as `any@a` may replace `any`. Destroyed or escaped particles do not count. The time medal displays a countdown in simulation grid ticks, independent of playback speed. The first completed clear fixes the completion time (to simulation-update precision); missing the deadline does not prevent completion or other medals. The Star medal may optionally include a `time:` limit along with its normal conditions. These declarations are preserved when other visual level settings are changed.
+
+Completing a sustained-output clear objective starts a background simulation of the build. Output meters and throughput-based medals use the same forecast. It measures full cycles when the output repeats and averages a later window when the pattern is irregular. The display uses average ticks per detected particle, independent of playback speed. The output bar fills as the measured period approaches or improves on the maximum.
 
 Existing `goal` blocks, `rate_medal` declarations, bare legacy rates, `/step`, historical `/s` and `rate=…/tick` declarations still load at their original cadence. Legacy per-step rates become periods using `period = 4 / rate`; per-tick rates become periods using `period = 1 / rate`. Custom levels in the game folder are migrated on launch, with a `.pre-throughput.bak` backup; earlier migration backups are preserved. Saved Rate medals count as Throughput medals. External levels are upgraded in the editor when opened and written in the new format on save. Invalid levels are left untouched. Legacy level goals supply default medal thresholds and are converted to medal declarations when you apply Level settings. Old hint declarations are ignored. Previous star totals carry forward as completion records.
 

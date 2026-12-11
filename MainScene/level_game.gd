@@ -81,6 +81,8 @@ var cost: int = 0
 var simulating: bool = false
 var total_counts: Dictionary = {}
 var clear_progress: Label
+var finite_progress: Label
+var completion_ticks := -1.0
 var elapsed: float = 0.0
 var automatic_speed := true
 var next_forecast_at := 0.0
@@ -289,6 +291,11 @@ func _create_hud() -> void:
   margin.add_child(column)
   _add_sidebar(layer)
   _add_level_heading(layer)
+  if level.has("clear_count") or level.has("throughput_time"):
+    finite_progress = UI.label("")
+    finite_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(finite_progress)
+    _refresh_finite_progress()
   var actions := HFlowContainer.new()
   hud_actions = actions
   column.add_child(actions)
@@ -485,7 +492,9 @@ func _add_medals(rows: VBoxContainer) -> void:
   overview.add_child(spacer)
   _add_medal_icon(overview, "cost")
   _add_cost_requirement(overview, level.medals.cost)
-  if level.has("throughput_rule"):
+  if level.has("throughput_time"):
+    rows.add_child(UI.label("Clear within %s ticks" % OUTPUT_METER.format_period(level.throughput_time)))
+  elif level.has("throughput_rule"):
     _add_output_meters(rows, level.throughput_rule)
   else:
     _add_output_meter(rows, "any", "any", level.medals.throughput)
@@ -499,6 +508,8 @@ func _add_medals(rows: VBoxContainer) -> void:
     if index > 0: conditions.add_child(UI.label("or"))
     var rule: Dictionary = level.medals.star[index]
     _add_output_meters(conditions, rule)
+    if rule.has("time"):
+      conditions.add_child(UI.label("Clear within %s ticks" % OUTPUT_METER.format_period(rule.time)))
     if rule.has("cost"):
       _add_cost_requirement(conditions, rule.cost)
     if not rule.no_buildings.is_empty():
@@ -528,7 +539,32 @@ func _clear_detector_met(id: String) -> bool:
   var target: Dictionary = level.get("clear_targets", {}).get(id, {})
   return _goal_count(total_counts, target.get("key", "any@" + id), target.get("combination", PackedStringArray())) > 0
 
+func _finite_count() -> int:
+  var target: Dictionary = level.clear_count
+  return _goal_count(total_counts, target.key, target.get("combination", PackedStringArray()))
+
+func _elapsed_grid_ticks() -> float:
+  # simulation_stepped emits legacy four-grid-tick steps, not grid ticks.
+  return elapsed * SimulationGrid.GRID_TICKS_PER_STEP
+
+func _refresh_finite_progress() -> void:
+  if not is_instance_valid(finite_progress): return
+  var parts := PackedStringArray()
+  if level.has("clear_count"):
+    var target: Dictionary = level.clear_count
+    parts.append("%s %d / %d" % ["Sunk" if target.key == "any" else str(target.target), mini(_finite_count(), target.count), target.count])
+  if level.has("throughput_time"):
+    var limit: float = level.throughput_time
+    if completion_ticks >= 0.0:
+      parts.append("Cleared in %s ticks" % String.num(completion_ticks, 2))
+      if completion_ticks > limit + EPSILON: parts.append("Time medal missed")
+    else:
+      var remaining := maxf(0.0, limit - _elapsed_grid_ticks())
+      parts.append("%d ticks left" % ceili(maxf(0.0, remaining - EPSILON)) if remaining > EPSILON else "Time up — keep playing")
+  finite_progress.text = " · ".join(parts)
+
 func _clear_requirement_met() -> bool:
+  if level.has("clear_count"): return _finite_count() >= int(level.clear_count.count)
   if not level.has("clear_ids"): return not total_counts.is_empty()
   var all_required: bool = level.get("clear_mode", "and") == "and"
   for id in level.clear_ids:
@@ -1248,8 +1284,10 @@ func _clear_stats() -> void:
   forecast_grid_ticks = 0.0
   forecast_verified = false
   total_counts.clear()
-  _refresh_clear_progress()
   elapsed = 0.0
+  completion_ticks = -1.0
+  _refresh_clear_progress()
+  _refresh_finite_progress()
   earned_medals.clear()
   star_hits.clear()
   star_hits_changed = false
@@ -1261,6 +1299,7 @@ func _clear_stats() -> void:
 func _on_particle_detected(name: String, detector_id := "") -> void:
   PARTICLES.record_detection(total_counts, name, detector_id)
   _refresh_clear_progress()
+  _refresh_finite_progress()
 
 func _on_simulation_stepped(delta: float) -> void:
   if not simulating: return
@@ -1269,26 +1308,41 @@ func _on_simulation_stepped(delta: float) -> void:
   if first_detection or star_hits_changed:
     star_hits_changed = false
     if first_detection or completed: _update_clear(first_detection)
-  if completed and forecast == null and elapsed >= next_forecast_at:
+  _refresh_finite_progress()
+  if completed and _needs_output_forecast() and forecast == null and elapsed >= next_forecast_at:
     forecast = FORECAST.new(self, buildings)
     set_process(true)
     _refresh_output()
 
+func _needs_output_forecast() -> bool:
+  if not level.has("throughput_time"): return true
+  for rule in level.medals.star:
+    if not rule.periods.is_empty(): return true
+  return false
+
 func _update_clear(first_detection: bool) -> void:
+  if first_detection and completion_ticks < 0.0:
+    completion_ticks = _elapsed_grid_ticks()
   completed = true
   var previous_count := earned_medals.size()
   if first_detection and cost <= level.medals.cost: earned_medals.append("cost")
   var throughput: Dictionary = level.get("throughput_rule", {"periods": {"any": level.medals.throughput}})
-  if forecast_verified and "throughput" not in earned_medals and _meets_output(throughput.periods, forecast_counts, forecast_grid_ticks, throughput.get("combinations", {})):
-    earned_medals.append("throughput")
+  if "throughput" not in earned_medals:
+    if level.has("throughput_time"):
+      if completion_ticks >= 0.0 and completion_ticks <= float(level.throughput_time) + EPSILON:
+        earned_medals.append("throughput")
+    elif forecast_verified and _meets_output(throughput.periods, forecast_counts, forecast_grid_ticks, throughput.get("combinations", {})):
+      earned_medals.append("throughput")
   if "star" not in earned_medals:
     for rule in level.medals.star:
       if (rule.periods.is_empty() or forecast_verified) and _meets_build_conditions(rule) and _meets_output(rule.periods, forecast_counts, forecast_grid_ticks, rule.get("combinations", {})):
         earned_medals.append("star")
         break
   if first_detection or previous_count != earned_medals.size(): _save_run_progress()
+  _refresh_finite_progress()
 
 func _meets_build_conditions(rule: Dictionary) -> bool:
+  if rule.has("time") and (completion_ticks < 0.0 or completion_ticks > float(rule.time) + EPSILON): return false
   if cost > rule.get("cost", INF): return false
   if rule.hit_stars and (level.stars.is_empty() or star_hits.size() < level.stars.size()): return false
   if not rule.no_buildings.is_empty():
@@ -1349,8 +1403,12 @@ func _update_results() -> void:
     if is_finite(period): stats += " · %s ticks/particle" % OUTPUT_METER.format_period(period)
     elif forecast_grid_ticks > 0.0: stats += " · No sustained output"
   var verification := "Measuring throughput…"
-  if forecast_grid_ticks > 0.0:
+  if not _needs_output_forecast():
+    verification = "Cleared in %s ticks" % String.num(completion_ticks, 2)
+  elif forecast_grid_ticks > 0.0:
     verification = "Verified repeating simulation" if forecast_verified else "Estimated throughput (unverified; output medals require a verified cycle)"
+  if level.has("throughput_time") and _needs_output_forecast():
+    verification = "Cleared in %s ticks\n%s" % [String.num(completion_ticks, 2), verification]
   results_text.text = "%d of 3 medals earned\nBuild cost $%d\n%s\n%s" % [earned_medals.size(), cost, verification, stats]
 
 func _report_particle_path(particle: Particle, path: Array[Dictionary], until: float) -> void:
