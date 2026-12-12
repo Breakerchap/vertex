@@ -29,6 +29,7 @@ signal editor_cell_dragged(from_cell: Vector2i, to_cell: Vector2i)
 signal editor_area_selected(area: Rect2i)
 signal editor_multi_area_selected(area: Rect2i, toggle: bool)
 signal exit_playtest_requested
+signal physics_playtest_requested
 var drag_cell := Vector2i(-1, -1)
 var drag_start := Vector2.ZERO
 var area_selection_enabled := false
@@ -163,6 +164,7 @@ func _draw() -> void:
   for x in range(level.width):
     for y in range(level.height):
       draw_texture_rect(TILE, Rect2(Vector2(x, y) * CELL - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL), false)
+  if editor_preview and level.has("pinball"): _draw_physics_preview()
   for area in level.get("no_build_areas", []):
     var rect := _area_rect(area)
     draw_rect(rect, Color("e39662", 0.24))
@@ -171,6 +173,44 @@ func _draw() -> void:
     var at := _cell_position(cell)
     var tint := Color.WHITE if not star_hits.has(cell) else Color(1, 1, 1, 0.3)
     draw_texture_rect(STAR_MARKER, Rect2(at - Vector2.ONE * STAR_RADIUS, Vector2.ONE * STAR_RADIUS * 2.0), false, tint)
+
+# Physics pieces are visible in the normal source editor preview.
+func _draw_physics_preview() -> void:
+  var reflector_texture: Texture2D = preload("res://Buildings/Reflector/reflector.png")
+  var pusher_texture: Texture2D = preload("res://Buildings/GridDevices/pusher_up.png")
+  var rail_textures := [preload("res://rail_single.png"), preload("res://rail_end.png"), preload("res://rail_bend.png"), preload("res://rail_straight.png")]
+  for entry in level.physics_pieces:
+    var at := _cell_position(Vector2i(entry.x, entry.y))
+    if entry.physics_kind == "flipper":
+      var heading: Vector2 = SimulationGrid.VECTORS[CATALOG.DIRECTIONS.find(entry.facing)]
+      var angle := heading.angle() + (0.27 if entry.control == "left" else -0.27)
+      draw_set_transform(at, angle)
+      var dimensions := Vector2(float(entry.length) * CELL, reflector_texture.get_height() * 0.4)
+      draw_texture_rect(reflector_texture, Rect2(Vector2(0, -dimensions.y * 0.5 - 14.6), dimensions), false)
+      draw_set_transform(Vector2.ZERO)
+    else:
+      draw_texture_rect(pusher_texture, Rect2(at - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL), false)
+  for ramp in level.physics_ramps:
+    var cells: Array[Vector2i] = []
+    for i in range(ramp.path.size()):
+      var here: Vector2i = ramp.path[i]
+      if i == 0: cells.append(here)
+      else:
+        var previous: Vector2i = ramp.path[i - 1]
+        var delta := here - previous
+        var direction := Vector2i(signi(delta.x), signi(delta.y))
+        for step in range(1, absi(delta.x) + absi(delta.y) + 1):
+          cells.append(previous + direction * step)
+    for i in range(cells.size()):
+      var mask := 0
+      for neighbor in [i - 1, i + 1]:
+        if neighbor < 0 or neighbor >= cells.size(): continue
+        var offset: Vector2i = cells[neighbor] - cells[i]
+        mask |= int({Vector2i.RIGHT: 1, Vector2i.UP: 2, Vector2i.LEFT: 4, Vector2i.DOWN: 8}.get(offset, 0))
+      for part in RAILS.sprite_parts(mask):
+        draw_set_transform(_cell_position(cells[i]), part.y * PI / 2.0)
+        draw_texture_rect(rail_textures[part.x], Rect2(-Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL), false, Color(0.86, 0.96, 1.0, 0.82))
+    draw_set_transform(Vector2.ZERO)
 
 func get_playback_speed() -> float:
   if editor_preview or not automatic_speed or not simulating:
@@ -1268,6 +1308,9 @@ func _place_inventory_building(key: String, cell: Vector2i, facing := "") -> boo
 
 func begin_run() -> void:
   if simulating: return
+  if editor_preview and level.has("pinball"):
+    physics_playtest_requested.emit()
+    return
   # Read the authored drift at the start of every preview, playtest and
   # normal run, including runs started after editing or restoring a board.
   gravity = level.get("gravity", Vector2.ZERO)

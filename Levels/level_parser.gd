@@ -19,7 +19,7 @@ static func mask_comments(source: String) -> String:
 
 static func find_metadata(text: String, chapter := false) -> Array[RegExMatch]:
   var metadata := RegEx.new()
-  metadata.compile("(?im)^\\h*(title|hint|rotation|order)\\h*:\\h*([^;\\r\\n]+)(;|\\r?$)")
+  metadata.compile("(?im)^\\h*(title|hint|rotation|order|physics)\\h*:\\h*([^;\\r\\n]+)(;|\\r?$)")
   var matches := metadata.search_all(text)
   if chapter: return matches
   return matches.filter(func(item: RegExMatch) -> bool:
@@ -47,9 +47,15 @@ static func find_dimensions(text: String) -> RegExMatch:
 static func find_blocks(text: String) -> Array[RegExMatch]:
   var blocks := RegEx.new()
   var names: Array = CATALOG.SCENES.keys()
-  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror", "pinball"])
+  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror", "pinball", "flipper", "bouncer", "ramp", "multiball"])
   blocks.compile("(?is)\\b(" + "|".join(names) + ")\\s*:\\s*\\{([^}]*)\\}[ \\t]*;?")
-  return blocks.search_all(_without_metadata(text))
+  var masked := _without_metadata(text)
+  var matches := blocks.search_all(masked)
+  var shorthand := RegEx.new()
+  shorthand.compile("(?im)(?:^|(?<=;))\\h*(flipper|bouncer)\\h*:\\h*(\\d+\\h*,\\h*\\d+[^;\\r\\n]*);")
+  matches.append_array(shorthand.search_all(masked))
+  matches.sort_custom(func(a: RegExMatch, b: RegExMatch) -> bool: return a.get_start() < b.get_start())
+  return matches
 
 static func parse(source: String) -> Dictionary:
   var text := mask_comments(source)
@@ -67,6 +73,10 @@ static func parse(source: String) -> Dictionary:
       data.rotation_steps = int(value)
     elif key == "title":
       data.title = value
+    elif key == "physics":
+      if data.has("physics"): return {"error": "Duplicate physics declaration."}
+      if value.to_lower() not in ["true", "false"]: return {"error": "Physics must be true or false."}
+      data.physics = value.to_lower() == "true"
   var gravity_declarations := _find_gravity(text)
   data.gravity = Vector2.ZERO
   if gravity_declarations.size() > 1: return {"error": "Duplicate gravity declaration."}
@@ -84,18 +94,12 @@ static func parse(source: String) -> Dictionary:
       return {"error": "Gravity strength must be finite and nonnegative."}
     data.gravity = SimulationGrid.VECTORS[heading].normalized() * strength
   var blocks := find_blocks(text)
+  if data.get("physics", false):
+    if gravity_declarations.is_empty(): data.gravity = Vector2.DOWN
+    return _parse_physics(data, blocks)
   for block in blocks:
-    if block.get_string(1).to_lower() != "pinball": continue
-    if blocks.size() != 1:
-      return {"error": "A pinball level uses only its own pinball block, not particle or puzzle declarations."}
-    var pinball := _parse_pinball(block.get_string(2))
-    if pinball.has("error"): return pinball
-    data.pinball = pinball
-    # A structural default keeps the visual editor's empty preview compatible.
-    # Pinball uses its own point thresholds, never these puzzle objectives.
-    data.medals = {"throughput": DEFAULT_PERIOD, "cost": 0.0,
-      "star": [{"periods": {"any": DEFAULT_PERIOD}, "targets": {}, "no_buildings": [], "hit_stars": false}]}
-    return data
+    if block.get_string(1).to_lower() in ["pinball", "flipper", "bouncer", "ramp", "multiball"]:
+      return {"error": "Add physics: true; to use continuous pinball pieces."}
   var legacy_suffix := RegEx.new()
   legacy_suffix.compile("(?i)/s\\b")
   for block in blocks:
@@ -202,8 +206,185 @@ static func parse(source: String) -> Dictionary:
         return {"error": "Unknown detector in output objective: " + key.get_slice("@", 1)}
   return data
 
+# The same source coordinates, building declarations and medal names are
+# used by continuous-physics levels. Only the meaning of points changes.
+static func _parse_physics(data: Dictionary, blocks: Array[RegExMatch]) -> Dictionary:
+  var settings := _parse_pinball("")
+  var pinball_found := false
+  for block in blocks:
+    if block.get_string(1).to_lower() != "pinball": continue
+    if pinball_found: return {"error": "Duplicate pinball declaration."}
+    pinball_found = true
+    settings = _parse_pinball(block.get_string(2))
+    if settings.has("error"): return settings
+  var pieces: Array[Dictionary] = []
+  var ramps: Array[Dictionary] = []
+  var occupied := {}
+  var ids := {}
+  var seen := {}
+  var launchers := 0
+  var targets := 0
+  var controls := {}
+  var bonus := {"targets": 3, "ramps": 2, "balls": 2, "points": 800}
+  for block in blocks:
+    var kind := building_kind(block.get_string(1))
+    var body := block.get_string(2)
+    if kind == "pinball": continue
+    if kind == "multiball":
+      if seen.has(kind): return {"error": "Duplicate multiball declaration."}
+      seen[kind] = true
+      for part in body.split(",", false):
+        var pair := part.strip_edges().split("=", true, 1)
+        if pair.size() != 2: return {"error": "Use key=integer in multiball."}
+        var key := pair[0].strip_edges().to_lower()
+        var value := pair[1].strip_edges()
+        if not bonus.has(key) or not value.is_valid_int() or value.to_int() < 0 or value.to_int() > 100000:
+          return {"error": "Invalid multiball option: " + part}
+        bonus[key] = value.to_int()
+      if bonus.balls < 1 or bonus.balls > 3 or bonus.targets + bonus.ramps < 1:
+        return {"error": "Multiball needs 1–3 bonus balls and at least one qualification."}
+      continue
+    if kind in ["clear", "throughput_medal", "cost_medal", "star_medal"]:
+      if seen.has(kind): return {"error": "Duplicate score objective: " + kind}
+      seen[kind] = true
+      var clauses := body.strip_edges().split(";", false)
+      var points := -1
+      for clause in clauses:
+        var pair := clause.strip_edges().split("=", true, 1)
+        if pair.size() != 2: return {"error": "Score objectives use points=integer."}
+        var key := pair[0].strip_edges().to_lower()
+        var value := pair[1].strip_edges()
+        if key == "points" and points < 0 and value.is_valid_int(): points = value.to_int()
+        elif kind == "star_medal" and key == "no_losses" and value.to_lower() == "true": pass
+        else: return {"error": "Unknown score objective condition: " + clause}
+      if points <= 0 or points > 100000000: return {"error": "Score objective needs positive points."}
+      settings[kind.trim_suffix("_medal")] = points
+      continue
+    if kind == "ramp":
+      var ramp := _parse_physics_ramp(body, data.width, data.height)
+      if ramp.has("error"): return ramp
+      if ids.has(ramp.id): return {"error": "Duplicate physics target/ramp id: " + ramp.id}
+      ids[ramp.id] = true
+      ramps.append(ramp)
+      continue
+    if kind not in ["wall", "edge_wall", "reflector", "emitter", "detector", "pusher", "flipper", "bouncer", "gate", "glass", "holder", "filter", "magnet", "rail"]:
+      return {"error": "Unsupported continuous-physics declaration: " + kind}
+    # Reuse the regular coordinate/range, facing and fixed-building parser.
+    var base_kind := "reflector" if kind == "flipper" else ("pusher" if kind == "bouncer" else kind)
+    if kind in ["flipper", "bouncer"]:
+      var coordinates := RegEx.new()
+      coordinates.compile("^\\s*(\\d+)\\s*,\\s*(\\d+)(?=\\s*(?:,|$))")
+      var compact := coordinates.search(body)
+      if compact != null:
+        body = "x=" + compact.get_string(1) + ", y=" + compact.get_string(2) + body.substr(compact.get_end())
+    var result := parse_building(base_kind, body, data.width, data.height)
+    if result.has("error"): return result
+    for entry in result.entries:
+      entry.physics_kind = kind
+      var cell := Vector2i(entry.x, entry.y)
+      var occupancy := CATALOG.occupancy_key(base_kind, cell, entry.facing)
+      if occupied.has(occupancy): return {"error": "Overlapping physics pieces at (%d, %d)." % [cell.x, cell.y]}
+      occupied[occupancy] = true
+      if kind == "emitter":
+        launchers += 1
+        if entry.particles.is_empty(): entry.particles.append("z_boson")
+        if entry.particles.size() != 1 or entry.particles[0] == "gluon":
+          return {"error": "A pinball emitter needs one non-gluon particle type."}
+      if kind == "flipper":
+        var control := str(entry.get("control", "left"))
+        if control not in ["left", "right"]: return {"error": "Flipper control must be left or right."}
+        var length := str(entry.get("length", "1.55"))
+        var stroke := str(entry.get("stroke", "55"))
+        if not length.is_valid_float() or not is_finite(length.to_float()) or length.to_float() < 0.5 or length.to_float() > 3.0:
+          return {"error": "Flipper length must be between 0.5 and 3 tiles."}
+        if not stroke.is_valid_float() or not is_finite(stroke.to_float()) or stroke.to_float() < 15.0 or stroke.to_float() > 90.0:
+          return {"error": "Flipper stroke must be 15–90 degrees."}
+        entry.control = control
+        entry.length = length.to_float()
+        entry.stroke = stroke.to_float()
+        controls[control] = true
+      if kind in ["bouncer", "pusher", "detector"]:
+        var amount := str(entry.get("points", "100" if kind != "detector" else "400"))
+        if not amount.is_valid_int() or amount.to_int() < 0 or amount.to_int() > 100000:
+          return {"error": "Physics points must be a nonnegative integer."}
+        entry.points = amount.to_int()
+        if kind != "detector":
+          var kick := str(entry.get("kick", "3.5"))
+          if not kick.is_valid_float() or not is_finite(kick.to_float()) or kick.to_float() < 0.0 or kick.to_float() > 12.0:
+            return {"error": "Bouncer kick must be 0–12 tiles per second."}
+          entry.kick = kick.to_float()
+        else:
+          if not entry.has("id"): entry.id = "target%d" % (targets + 1)
+          if not _valid_detector_id(entry.id) or ids.has(entry.id): return {"error": "Invalid or duplicate physics detector id."}
+          ids[entry.id] = true
+          targets += 1
+          if entry.particles.is_empty(): entry.accepted = ["z_boson"]
+      if kind in ["flipper", "bouncer"]:
+        pieces.append(entry)
+      else:
+        data.buildings.append(entry)
+  if launchers != 1: return {"error": "A physics level requires exactly one emitter."}
+  if not controls.has("left") or not controls.has("right"): return {"error": "Add at least one left and right flipper."}
+  if settings.clear > settings.throughput or settings.throughput > settings.cost or settings.cost > settings.star:
+    return {"error": "Physics medal points must be in ascending order."}
+  # Small experimental tables need not declare a multiball challenge.
+  if seen.has("multiball") and (bonus.targets > targets or bonus.ramps > ramps.size()):
+    return {"error": "Multiball requires more targets or ramps than the table contains."}
+  if not seen.has("multiball"):
+    bonus.targets = mini(targets, 3)
+    bonus.ramps = mini(ramps.size(), 2)
+    if bonus.targets + bonus.ramps == 0: bonus.balls = 0
+  data.pinball = settings
+  data.physics_pieces = pieces
+  data.physics_ramps = ramps
+  data.multiball = bonus
+  # Keep ordinary editor and level-selection structures valid. The physics
+  # scene uses the point objectives above instead of output/cost estimates.
+  data.medals = {"throughput": DEFAULT_PERIOD, "cost": 0.0,
+    "star": [{"periods": {"any": DEFAULT_PERIOD}, "targets": {}, "no_buildings": [], "hit_stars": false}]}
+  return data
+
+static func _parse_physics_ramp(body: String, width: int, height: int) -> Dictionary:
+  var pattern := RegEx.new()
+  pattern.compile("\\[([^]]*)\\]")
+  var found := pattern.search(body)
+  if found == null: return {"error": "Ramp needs path=[(x,y),(x,y),...]."}
+  var pairs := RegEx.new()
+  pairs.compile("\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)")
+  var path: Array[Vector2i] = []
+  var raw := found.get_string(1)
+  if not pairs.sub(raw, "", true).replace(",", "").strip_edges().is_empty(): return {"error": "Invalid ramp coordinates."}
+  for pair in pairs.search_all(raw):
+    var point := Vector2i(int(pair.get_string(1)), int(pair.get_string(2)))
+    if point.x < 0 or point.x >= width or point.y < 0 or point.y >= height: return {"error": "Ramp point outside the grid."}
+    if not path.is_empty():
+      var offset := point - path.back()
+      if offset == Vector2i.ZERO or (offset.x != 0 and offset.y != 0): return {"error": "Ramp paths must use nonzero cardinal segments."}
+    path.append(point)
+  if path.size() < 3: return {"error": "A ramp needs at least three waypoints."}
+  var result := {"id": "", "points": 900, "path": path, "entry_speed": 7.0}
+  var options := body.left(found.get_start()) + body.substr(found.get_end())
+  for part in options.split(",", false):
+    var token := part.strip_edges()
+    if token.is_empty() or token == "path=": continue
+    var pair := token.split("=", true, 1)
+    if pair.size() != 2: return {"error": "Invalid ramp option: " + token}
+    var key := pair[0].strip_edges().to_lower()
+    var value := pair[1].strip_edges().to_lower()
+    match key:
+      "id": result.id = value
+      "points":
+        if not value.is_valid_int() or value.to_int() < 0 or value.to_int() > 100000: return {"error": "Invalid ramp points."}
+        result.points = value.to_int()
+      "entry_speed":
+        if not value.is_valid_float() or not is_finite(value.to_float()) or value.to_float() <= 0 or value.to_float() > 30: return {"error": "Invalid ramp entry speed."}
+        result.entry_speed = value.to_float()
+      _: return {"error": "Unknown ramp option: " + key}
+  if not _valid_detector_id(result.id): return {"error": "Ramp needs a unique id."}
+  return result
+
 static func _parse_pinball(body: String) -> Dictionary:
-  var settings := {"balls": 3, "clear": 1500, "throughput": 4000, "cost": 8000, "star": 10000}
+  var settings := {"balls": 3, "clear": 4000, "throughput": 12000, "cost": 25000, "star": 30000}
   var seen := {}
   for part in body.split(",", false):
     var pair := part.strip_edges().split("=", true, 1)
@@ -566,7 +747,7 @@ static func _equivalent_migration(before: Variant, after: Variant) -> bool:
 ## costs, detector IDs, goal tiers, and all other level data.
 static func migrate_rates(source: String) -> String:
   var before := parse(source)
-  if before.has("error"): return source
+  if before.has("error") or before.get("physics", false): return source
   var edits: Array[Dictionary] = []
   var assignment := RegEx.new()
   assignment.compile("(?i)\\brate\\s*=\\s*([^,}\\s]+)")

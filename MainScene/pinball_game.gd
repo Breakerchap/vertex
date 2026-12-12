@@ -6,8 +6,7 @@ const TABLE = preload("res://MainScene/pinball_physics.gd")
 const PARSER = preload("res://Levels/level_parser.gd")
 const UI = preload("res://MainScene/workspace_theme.gd")
 const MEDALS = preload("res://MainScene/medal_display.gd")
-const Z_BOSON = preload("res://Z_boson.png")
-const TILE = preload("res://tile.png")
+const BOARD = preload("res://MainScene/pinball_board.gd")
 
 var level_override: Dictionary = {}
 var editor_playtest := false
@@ -15,6 +14,9 @@ var level: Dictionary
 var table := TABLE.new()
 var board_origin := Vector2.ZERO
 var board_scale := 1.0
+var board_texture: TextureRect
+var board_viewport: SubViewport
+var board_world: Node2D
 var header: HBoxContainer
 var info: VBoxContainer
 var controls: HBoxContainer
@@ -44,10 +46,35 @@ func _ready() -> void:
     return
   theme = UI.theme()
   mouse_filter = Control.MOUSE_FILTER_IGNORE
+  _make_board()
   _make_ui()
-  _restart()
+  _refresh_hud()
   resized.connect(_layout)
   _layout()
+
+func _make_board() -> void:
+  # A separate canvas keeps the grid coordinates identical to the normal
+  # level scene while allowing the board to fit portrait and desktop HUDs.
+  board_viewport = SubViewport.new()
+  board_viewport.world_2d = World2D.new()
+  board_viewport.size = Vector2i(ceili(float(level.width) * SimulationGrid.CELL), ceili(float(level.height) * SimulationGrid.CELL))
+  board_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+  add_child(board_viewport)
+  board_world = BOARD.new()
+  board_world.width = level.width
+  board_world.height = level.height
+  board_viewport.add_child(board_world)
+  var camera := Camera2D.new()
+  camera.position = Vector2(level.width - 1, level.height - 1) * SimulationGrid.CELL * 0.5
+  board_world.add_child(camera)
+  camera.make_current()
+  board_texture = TextureRect.new()
+  board_texture.texture = board_viewport.get_texture()
+  board_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+  board_texture.stretch_mode = TextureRect.STRETCH_SCALE
+  board_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  add_child(board_texture)
+  table.configure(level, board_world)
 
 func _make_ui() -> void:
   header = HBoxContainer.new()
@@ -92,7 +119,7 @@ func _make_ui() -> void:
   status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   UI.muted(status_label, 14)
   info.add_child(status_label)
-  instructions = UI.label("A / D or arrow keys: flippers\nHold Space: charge launcher\nRelease Space: launch\n\nLight all three targets for multiball. Shoot either ramp for bonus points; alternate ramps for combos.\n\nClear: %d points. Star: %d points before losing any ball." % [level.pinball.clear, level.pinball.star])
+  instructions = UI.label("A / D or arrow keys: flippers\nHold and release Space: emit particle\n\nHit %d different detectors and complete %d different ramps on the same ball to qualify for multiball. Once per starting ball.\n\nClear: %d points. Star: %d points before losing any particle." % [level.multiball.targets, level.multiball.ramps, level.pinball.clear, level.pinball.star])
   instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   UI.muted(instructions, 14)
   info.add_child(instructions)
@@ -138,12 +165,15 @@ func _layout() -> void:
     info.position = Vector2(12, 53)
     info.size = Vector2(available_width, 1)
     area = Rect2(12, 140, available_width, maxf(1.0, size.y - 207))
-  board_scale = minf(area.size.x / TABLE.WIDTH, area.size.y / TABLE.HEIGHT)
-  board_origin = area.position + (area.size - Vector2(TABLE.WIDTH, TABLE.HEIGHT) * board_scale) * 0.5
+  var dimensions := Vector2(level.width, level.height) * SimulationGrid.CELL
+  board_scale = minf(area.size.x / dimensions.x, area.size.y / dimensions.y)
+  board_origin = area.position + (area.size - dimensions * board_scale) * 0.5
+  board_texture.position = board_origin
+  board_texture.size = dimensions * board_scale
   queue_redraw()
 
 func _restart() -> void:
-  table.reset(level.pinball)
+  table.reset()
   charging = false
   charge = 0.0
   mouse_left = false
@@ -223,14 +253,14 @@ func _refresh_hud() -> void:
   if table.finished:
     message = "Game over · %s" % ("Cleared!" if table.score >= int(level.pinball.clear) else "Try again")
   elif table.staged and not charging:
-    message = "Hold and release launcher"
+    message = "Hold and release emitter"
   elif table.balls.size() > 1 and message.is_empty():
     message = "MULTIBALL · %d active" % table.balls.size()
   elif message.is_empty():
-    message = "Targets %d / 3 · Clear %d" % [table._target_count(), level.pinball.clear]
+    message = "Targets %d/%d · Ramps %d/%d%s" % [table.lit_targets.size(), level.multiball.targets, table.lit_ramps.size(), level.multiball.ramps, " · Multiball used" if table.bonus_used else ""]
   status_label.text = message
   launch_button.disabled = not table.staged or table.finished
-  launch_button.text = "%d%% · Release" % roundi(charge * 100.0) if charging else ("Hold to launch" if table.staged else "In play")
+  launch_button.text = "%d%% · Release" % roundi(charge * 100.0) if charging else ("Hold to emit" if table.staged else "In play")
   for kind in medal_icons:
     var icon: TextureRect = medal_icons[kind]
     icon.modulate.a = 1.0 if kind in table.earned else 0.32
@@ -242,93 +272,3 @@ func _refresh_hud() -> void:
 
 func _draw() -> void:
   draw_rect(Rect2(Vector2.ZERO, size), UI.BACKGROUND)
-  if not is_instance_valid(score_label): return
-  draw_set_transform(board_origin, 0.0, Vector2.ONE * board_scale)
-  draw_rect(Rect2(0, 0, TABLE.WIDTH, TABLE.HEIGHT), Color("1d2c40"))
-  # Vertex's existing tile art, muted behind the mechanisms.
-  for x in range(8):
-    for y in range(12):
-      var tile_size := Vector2(TABLE.WIDTH / 8.0, TABLE.HEIGHT / 12.0)
-      draw_texture_rect(TILE, Rect2(Vector2(x, y) * tile_size, tile_size), false, Color(0.38, 0.47, 0.58, 0.32))
-  draw_rect(Rect2(0, 0, TABLE.WIDTH, TABLE.HEIGHT), UI.LINE, false, 2.0)
-  draw_rect(Rect2(545, 225, 47, 645), Color("23384b"))
-  _table_text(Vector2(310, 102), "Z  /  P I N B A L L", 20, UI.MUTED)
-  _table_text(Vector2(310, 875), "DRAIN", 17, UI.ERROR)
-  for rail in TABLE.RAILS:
-    _rail(rail, UI.LINE.lightened(0.28), 8.0)
-  for i in range(TABLE.SLINGS.size()):
-    var sling: Array = TABLE.SLINGS[i]
-    draw_colored_polygon(PackedVector2Array(sling.slice(0, 3)), Color("274a4b") if not table.flashing("sling%d" % i) else Color("79e1c0"))
-    _rail(sling, UI.ACCENT, 9.0)
-  for i in range(TABLE.BUMPERS.size()):
-    var at: Vector2 = TABLE.BUMPERS[i]
-    var tint := UI.ACCENT if table.flashing("bumper%d" % i) else Color("517b95")
-    draw_circle(at, TABLE.BUMPER_RADIUS + 5.0, Color("111b29"))
-    draw_circle(at, TABLE.BUMPER_RADIUS, tint)
-    draw_circle(at, TABLE.BUMPER_RADIUS - 7.0, Color("203447"))
-    draw_arc(at, TABLE.BUMPER_RADIUS - 10.0, 0, TAU, 48, tint, 2.0, true)
-    _table_text(at + Vector2(0, 5), "150", 17, UI.TEXT)
-  for i in range(TABLE.TARGETS.size()):
-    var at: Vector2 = TABLE.TARGETS[i]
-    var tint := UI.GOLD if table.lit_targets[i] else Color("63798e")
-    draw_circle(at, TABLE.TARGET_RADIUS + 3.0, tint)
-    draw_circle(at, TABLE.TARGET_RADIUS - 3.0, UI.SURFACE)
-    _table_text(at + Vector2(0, 5), str(i + 1), 17, tint)
-  # Draw ground-level balls below the elevated, translucent ramps.
-  for ball in table.balls:
-    if int(ball.ramp) < 0: _draw_ball(ball.pos)
-  for i in range(TABLE.RAMPS.size()):
-    var ramp: Array = TABLE.RAMPS[i]
-    var tint := UI.ACCENT if i == 0 else Color("80b5f3")
-    var track := PackedVector2Array(ramp)
-    draw_polyline(track, Color(0.04, 0.08, 0.13, 0.68), 38.0, true)
-    draw_polyline(track, Color(tint, 0.32), 29.0, true)
-    draw_polyline(track, Color(tint, 0.72), 2.5, true)
-    var entry: Vector2 = ramp[0]
-    draw_arc(entry, TABLE.RAMP_ENTRY_RADIUS, 0, TAU, 36, tint, 3.0, true)
-    _table_text(entry + Vector2(0, 40), "RAMP %d" % (i + 1), 14, tint)
-    var outlet: Vector2 = ramp.back()
-    draw_circle(outlet, 9.0, tint)
-  for ball in table.balls:
-    if int(ball.ramp) >= 0: _draw_ball(ball.pos)
-  _flipper(TABLE.LEFT_PIVOT, table.flipper_end(true))
-  _flipper(TABLE.RIGHT_PIVOT, table.flipper_end(false))
-  if table.staged and not table.finished:
-    _draw_ball(TABLE.SHOOTER)
-    var rod := Rect2(TABLE.SHOOTER + Vector2(-7, 18), Vector2(14, 36))
-    draw_rect(rod, UI.LINE)
-    draw_rect(Rect2(rod.position.x, rod.end.y - 36.0 * charge, rod.size.x, 36.0 * charge), UI.GOLD)
-  for i in range(table.lit_targets.size()):
-    draw_circle(Vector2(277 + i * 33, 553), 9.0, UI.GOLD if table.lit_targets[i] else UI.LINE)
-  _table_text(Vector2(310, 580), "MULTIBALL", 17, UI.GOLD if table.balls.size() > 1 else UI.MUTED)
-  if table.finished:
-    draw_rect(Rect2(80, 354, 460, 144), Color(0.06, 0.09, 0.13, 0.94))
-    _table_text(Vector2(310, 412), "GAME OVER", 36, UI.TEXT)
-    _table_text(Vector2(310, 456), "%d POINTS" % table.score, 24, UI.ACCENT)
-  draw_set_transform(Vector2.ZERO)
-
-func _rail(points: Array, colour: Color, width: float) -> void:
-  for i in range(points.size() - 1):
-    draw_line(points[i], points[i + 1], colour, width, true)
-    draw_circle(points[i], width * 0.5, colour)
-  draw_circle(points.back(), width * 0.5, colour)
-
-func _flipper(pivot: Vector2, tip: Vector2) -> void:
-  draw_line(pivot, tip, Color("0c1824"), TABLE.FLIPPER_RADIUS * 2.0 + 5.0, true)
-  draw_circle(pivot, TABLE.FLIPPER_RADIUS + 2.5, Color("0c1824"))
-  draw_circle(tip, TABLE.FLIPPER_RADIUS + 2.5, Color("0c1824"))
-  draw_line(pivot, tip, UI.ACCENT, TABLE.FLIPPER_RADIUS * 2.0, true)
-  draw_circle(pivot, TABLE.FLIPPER_RADIUS, UI.ACCENT)
-  draw_circle(tip, TABLE.FLIPPER_RADIUS, UI.ACCENT)
-  draw_circle(pivot, 5.0, UI.SURFACE)
-
-func _draw_ball(at: Vector2) -> void:
-  var diameter := TABLE.RADIUS * 2.0
-  draw_circle(at, TABLE.RADIUS + 3.0, Color(0.5, 0.78, 1.0, 0.25))
-  draw_circle(at, TABLE.RADIUS, Color("d6e9fa"))
-  draw_texture_rect(Z_BOSON, Rect2(at - Vector2.ONE * TABLE.RADIUS, Vector2.ONE * diameter), false)
-
-func _table_text(at: Vector2, value: String, font_size: int, colour: Color) -> void:
-  var font := ThemeDB.fallback_font
-  var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-  draw_string(font, at - Vector2(width * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)

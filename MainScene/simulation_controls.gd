@@ -30,6 +30,7 @@ func enable_build(action: Callable) -> Button:
 func _toggle_running() -> void:
   if simulation.has_method("begin_run") and not simulation.simulating:
     simulation.begin_run()
+    if not simulation.simulating: return
   if simulation.running:
     simulation.running = false
     simulation.cancel_pending_steps()
@@ -41,6 +42,7 @@ func _toggle_running() -> void:
 func _step_once() -> void:
   if simulation.has_method("begin_run") and not simulation.simulating:
     simulation.begin_run()
+    if not simulation.simulating: return
   simulation.request_steps(1)
   _update_controls()
 

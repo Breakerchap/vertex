@@ -1,7 +1,51 @@
-# A continuous-physics bonus level. The table geometry is in pinball_physics.gd.
 title: Z Pinball;
-8 x 12;
+12 x 17;
 
-# Clear, Throughput, Cost and Star are point thresholds in this special mode.
-# Star requires reaching the threshold before any ball (including multiball) drains.
-pinball: {balls=3, clear=1500, throughput=4000, cost=8000, star=10000};
+physics: true;
+gravity: S, 1;
+pinball: {balls=3};
+clear: {points=4000};
+throughput_medal: {points=12000};
+cost_medal: {points=25000};
+star_medal: {points=30000; no_losses=true};
+multiball: {targets=3, ramps=2, balls=2, points=800};
+
+# The ordinary grid is the physical table. Bottom is y=0.
+# Solid sides and ceiling; the centre and side outlanes are open at the bottom.
+wall: {x=0, y=0..16, fixed=p};
+wall: {x=11, y=0..16, fixed=p};
+wall: {x=1..10, y=16, fixed=p};
+
+# Real Z-boson emitter and its launch channel.
+emitter: {x=10, y=0, N, [z_boson], fixed=pr};
+edge_wall: {x=9, y=0..12, E, fixed=pr};
+reflector: {x=10, y=15, NE, fixed=pr};
+reflector: {x=1, y=15, NW, fixed=pr};
+
+# Lower guides and open outlanes.
+edge_wall: {x=1, y=0..3, E, fixed=pr};
+edge_wall: {x=8, y=0..3, E, fixed=pr};
+reflector: {x=2, y=4, NE, fixed=pr};
+reflector: {x=3, y=3, NE, fixed=pr};
+reflector: {x=8, y=4, NW, fixed=pr};
+reflector: {x=7, y=3, NW, fixed=pr};
+flipper: {x=3, y=2, E, control=left, length=1.55, stroke=55, fixed=pr};
+flipper: {x=7, y=2, W, control=right, length=1.55, stroke=55, fixed=pr};
+
+# Powered pushers and ordinary detectors.
+bouncer: {x=3, y=12, points=100, kick=4.5};
+bouncer: {x=6, y=14, points=100, kick=4.5};
+bouncer: {x=8, y=11, points=100, kick=4.5};
+pusher: {x=2, y=6, N, points=50, kick=2.8, fixed=pr};
+pusher: {x=8, y=6, N, points=50, kick=2.8, fixed=pr};
+detector: {x=1, y=10, [z_boson], id=alpha, points=400, fixed=p};
+detector: {x=5, y=13, [z_boson], id=beta, points=400, fixed=p};
+detector: {x=9, y=9, [z_boson], id=gamma, points=400, fixed=p};
+
+# Deflectors break up the safe central lanes.
+reflector: {x=4, y=9, NW, fixed=pr};
+reflector: {x=6, y=8, NE, fixed=pr};
+
+# Elevated rails use ordinary Vertex rail art. Paths can cross each other.
+ramp: {id=left, path=[(3,7),(3,11),(7,11),(7,7),(8,7),(8,5)], points=900, entry_speed=7};
+ramp: {id=right, path=[(7,7),(7,12),(4,12),(4,8),(2,8),(2,5)], points=900, entry_speed=7};

@@ -145,6 +145,7 @@ func _build_workspace() -> void:
   game.editor_cell_dragged.connect(_move_block)
   game.editor_area_selected.connect(_edit_build_area)
   game.editor_multi_area_selected.connect(_select_buildings_in_area)
+  game.physics_playtest_requested.connect(_start_playtest)
 
   var hud := CanvasLayer.new()
   add_child(hud)
@@ -1664,7 +1665,7 @@ func _file_only_star() -> bool:
 func _open_settings() -> void:
   if parsed.has("error") or parsed.is_empty(): return
   if parsed.has("pinball"):
-    status.text = "Pinball settings are source-only. Edit the pinball block."
+    status.text = "Physics settings are source-only. Edit the level source."
     return
   clear_settings.visible = not parsed.has("clear_count")
   throughput_settings.visible = not parsed.has("throughput_time")
@@ -1899,7 +1900,7 @@ func _explicit_emitter_period(declaration: String, period: float) -> String:
 
 func _level_warnings(data: Dictionary) -> PackedStringArray:
   if data.has("pinball"):
-    return PackedStringArray(["Special pinball table: use Playtest to open it. Settings are source-only."])
+    return PackedStringArray(["Continuous physics: use Play or Playtest. Flippers, bumpers and ramps are authored in source."])
   var warnings := PackedStringArray()
   if data.buildings.is_empty():
     warnings.append("There are no buildings on the board.")

@@ -27,17 +27,42 @@ gravity: NE, 0.5;
 
 The optional declaration adds a uniform drift to every freely moving particle, including photons, neutrinos and gluon tips. The first argument is one of the eight compass directions; the second is a finite nonnegative distance in tiles per grid tick. Diagonal directions are normalised, so `0.5` always means half a tile, not half a tile along each axis. The drift also moves initially stationary particles. It adds to normal movement without accumulating acceleration or changing intrinsic momentum. Holders, glass waits and gluon restraints still take precedence. Building positions are unaffected. Gravity is not exposed in the visual level settings; edit the level source to change it. The same drift is used in playtests and throughput forecasts. Omit the declaration (or set the strength to zero) for normal movement.
 
-## Special pinball level (experimental)
+## Continuous physics levels (experimental)
 
-`Levels/Uncompleted/Z Pinball.level` is a standalone continuous-physics table, rather than a normal particle puzzle. Open it in the level editor and choose **Playtest**, or copy it into your custom levels folder to play it from level selection. Uncompleted levels remain outside the published chapters.
+`Levels/Uncompleted/Z Pinball.level` demonstrates source-authored continuous physics. Open it in the level editor and choose **Play** or **Playtest**, or copy it into Custom levels. It uses normal Vertex tile, building and particle scenes and bottom-left coordinates. Existing levels without `physics: true;` keep their normal grid simulation. The current continuous mode is a fixed pinball table, not a replacement for the ordinary reaction solver.
 
 ```text
-title: Z Pinball;
-8 x 12;
-pinball: {balls=3, clear=1500, throughput=4000, cost=8000, star=10000};
+title: Example physics table;
+12 x 17;
+physics: true;
+gravity: S, 1;
+pinball: {balls=3};
+clear: {points=4000};
+throughput_medal: {points=12000};
+cost_medal: {points=25000};
+star_medal: {points=30000; no_losses=true};
+
+wall: {x=0, y=0..16, fixed=p};
+emitter: {x=10, y=0, N, [z_boson], fixed=pr};
+reflector: {x=10, y=15, NE, fixed=pr};
+flipper: {x=3, y=2, E, control=left, length=1.55, stroke=55};
+flipper: {x=7, y=2, W, control=right, length=1.55, stroke=55};
+bouncer: {x=3, y=12, points=100, kick=4.5};
+detector: {x=5, y=13, [z_boson], id=beta, points=400};
+ramp: {id=left, path=[(3,7),(3,11),(7,11),(7,5)], points=900, entry_speed=7};
 ```
 
-Hold **Space** to charge the launcher, then release it. Use **A / D** or the **left / right arrows** to control the flippers. On touchscreens use the three controls below the table; both flippers can be operated simultaneously. **R** restarts and **Esc** returns. Hit the three target posts to release two bonus Z bosons for multiball. Bumpers, slingshots, targets and the two elevated crossing ramps score points. Alternate the ramps quickly for combo bonuses. Losing all active balls spends one of the three starting balls; any individual drain, even during multiball, disqualifies an unearned Star. Score thresholds are configurable in the source block and medals are banked when reached. No building placement, particle reactions or normal throughput simulation applies. The table geometry is fixed in `MainScene/pinball_physics.gd` and is not a visual-editor building layout.
+Use ordinary wall, reflector, edge-wall and emitter declarations to build the table; coordinate ranges and compass headings work as in other levels. A single emitter supplies the ball type and initial direction. In continuous mode walls/reflectors rebound balls, detectors rebound and score once per starting ball, pushers act as powered bumpers, and gates allow travel along their facing while reflecting reverse hits. Glass passes compatible particles; holders and magnets act as passive obstacles, and ordinary rails are stationary. There is no particle transmutation or inventory placement in this experimental mode.
+
+A flipper reuses reflector artwork and rotates continuously about the authored tile. Facing specifies the direction from hinge to tip; `length` is in tiles, `stroke` in degrees, and `control` is left or right. A bouncer uses the pusher scene; `kick` is a minimum outgoing speed in tiles per second. Ramps use real rail sprites connected along cardinal waypoints, on an elevated layer. `entry_speed` is the required forward speed in tiles per second. Ramps may cross. In this mode only, the gravity magnitude is scaled as acceleration (one unit equals ten tiles per second squared).
+
+```text
+multiball: {targets=3, ramps=2, balls=2, points=800};
+```
+
+The optional declaration requires the specified numbers of distinct detectors and ramps to be completed on the same starting ball. It gives bonus particles only once per starting ball. A new starting ball resets qualification; losing any individual particle, including a bonus ball, disqualifies an unearned Star. A life is spent when no active balls remain. Points are awarded with cooldowns for pushers and diminishing repeat ramp rewards. Star is banked at the threshold as in standard Vertex medals.
+
+Hold **Space** to charge the emitter, then release. Use **A / D** or the **left / right arrows** for the flippers; touch controls support both flippers simultaneously. **R** restarts and **Esc** exits. Continuous-mode mechanisms and point objectives are source-only.
 
 ## Rails
 
