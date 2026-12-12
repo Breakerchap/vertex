@@ -605,6 +605,11 @@ func _pull_captives(gluon: BOSON, time: float, obstacles: Array[Node]) -> Dictio
   var captives: Array[Particle] = gluon.caught.duplicate()
   var starts: Array[Vector2] = []
   for particle in captives: starts.append(particle.global_position)
+  for captive in captives:
+    if _in_higgs_field(captive.motion_position()):
+      gluon.release_captives()
+      gluon.prune_captives()
+      return {}
   var contact := gluon.pull_pair(time)
   for captive in captives:
     if _in_higgs_field(captive.motion_position()):
