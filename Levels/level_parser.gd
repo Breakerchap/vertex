@@ -358,7 +358,7 @@ static func _parse_physics_ramp(body: String, width: int, height: int) -> Dictio
     var point := Vector2i(int(pair.get_string(1)), int(pair.get_string(2)))
     if point.x < 0 or point.x >= width or point.y < 0 or point.y >= height: return {"error": "Ramp point outside the grid."}
     if not path.is_empty():
-      var offset := point - path.back()
+      var offset : Vector2i = point - path.back()
       if offset == Vector2i.ZERO or (offset.x != 0 and offset.y != 0): return {"error": "Ramp paths must use nonzero cardinal segments."}
     path.append(point)
   if path.size() < 3: return {"error": "A ramp needs at least three waypoints."}
