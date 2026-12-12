@@ -89,3 +89,11 @@ jobs:
           timeout 45s godot --headless --path . --quit-after 600 res://Tests/level_editor_test.tscn 2>&1 | tee /tmp/editor.log
           grep -F "Level editor checks passed" /tmp/editor.log
           if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/editor.log; then exit 1; fi
+      - name: Run pinball checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s godot --headless --path . --quit-after 600 res://Tests/pinball_test.tscn 2>&1 | tee /tmp/pinball.log
+          grep -F "Pinball checks passed" /tmp/pinball.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' /tmp/pinball.log; then exit 1; fi

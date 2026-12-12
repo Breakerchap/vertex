@@ -133,6 +133,9 @@ func _ready() -> void:
     push_error("Cannot load level: " + str(level.error))
     get_tree().call_deferred("change_scene_to_file", "res://MainScene/level_select.tscn")
     return
+  if level.has("pinball"):
+    get_tree().call_deferred("change_scene_to_file", "res://MainScene/pinball_game.tscn")
+    return
   particle_detected.connect(_on_particle_detected)
   simulation_stepped.connect(_on_simulation_stepped)
   _create_hud()

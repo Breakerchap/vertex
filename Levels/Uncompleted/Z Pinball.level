@@ -1,0 +1,7 @@
+# A continuous-physics bonus level. The table geometry is in pinball_physics.gd.
+title: Z Pinball;
+8 x 12;
+
+# Clear, Throughput, Cost and Star are point thresholds in this special mode.
+# Star requires reaching the threshold before any ball (including multiball) drains.
+pinball: {balls=3, clear=1500, throughput=4000, cost=8000, star=10000};

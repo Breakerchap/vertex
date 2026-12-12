@@ -47,7 +47,7 @@ static func find_dimensions(text: String) -> RegExMatch:
 static func find_blocks(text: String) -> Array[RegExMatch]:
   var blocks := RegEx.new()
   var names: Array = CATALOG.SCENES.keys()
-  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror"])
+  names.append_array(MEDAL_BLOCKS + ["rate_medal", "clear", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror", "pinball"])
   blocks.compile("(?is)\\b(" + "|".join(names) + ")\\s*:\\s*\\{([^}]*)\\}[ \\t]*;?")
   return blocks.search_all(_without_metadata(text))
 
@@ -84,6 +84,18 @@ static func parse(source: String) -> Dictionary:
       return {"error": "Gravity strength must be finite and nonnegative."}
     data.gravity = SimulationGrid.VECTORS[heading].normalized() * strength
   var blocks := find_blocks(text)
+  for block in blocks:
+    if block.get_string(1).to_lower() != "pinball": continue
+    if blocks.size() != 1:
+      return {"error": "A pinball level uses only its own pinball block, not particle or puzzle declarations."}
+    var pinball := _parse_pinball(block.get_string(2))
+    if pinball.has("error"): return pinball
+    data.pinball = pinball
+    # A structural default keeps the visual editor's empty preview compatible.
+    # Pinball uses its own point thresholds, never these puzzle objectives.
+    data.medals = {"throughput": DEFAULT_PERIOD, "cost": 0.0,
+      "star": [{"periods": {"any": DEFAULT_PERIOD}, "targets": {}, "no_buildings": [], "hit_stars": false}]}
+    return data
   var legacy_suffix := RegEx.new()
   legacy_suffix.compile("(?i)/s\\b")
   for block in blocks:
@@ -189,6 +201,24 @@ static func parse(source: String) -> Dictionary:
       if "@" in key and not detector_ids.has(key.get_slice("@", 1)):
         return {"error": "Unknown detector in output objective: " + key.get_slice("@", 1)}
   return data
+
+static func _parse_pinball(body: String) -> Dictionary:
+  var settings := {"balls": 3, "clear": 1500, "throughput": 4000, "cost": 8000, "star": 10000}
+  var seen := {}
+  for part in body.split(",", false):
+    var pair := part.strip_edges().split("=", true, 1)
+    if pair.size() != 2: return {"error": "Use key=integer in the pinball block."}
+    var key := pair[0].strip_edges().to_lower()
+    var value := pair[1].strip_edges()
+    if not settings.has(key) or seen.has(key) or not value.is_valid_int() or value.to_int() <= 0:
+      return {"error": "Invalid or duplicate pinball setting: " + part}
+    if value.to_int() > 100000000: return {"error": "Pinball score threshold is too large."}
+    settings[key] = value.to_int()
+    seen[key] = true
+  if settings.balls > 9: return {"error": "Pinball supports one to nine starting balls."}
+  if settings.clear > settings.throughput or settings.throughput > settings.cost or settings.cost > settings.star:
+    return {"error": "Pinball score thresholds must be in ascending order (clear, throughput, cost, star)."}
+  return settings
 
 static func _parse_cost_limit(text: String) -> float:
   var value := text.strip_edges()

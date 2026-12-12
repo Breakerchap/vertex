@@ -27,6 +27,18 @@ gravity: NE, 0.5;
 
 The optional declaration adds a uniform drift to every freely moving particle, including photons, neutrinos and gluon tips. The first argument is one of the eight compass directions; the second is a finite nonnegative distance in tiles per grid tick. Diagonal directions are normalised, so `0.5` always means half a tile, not half a tile along each axis. The drift also moves initially stationary particles. It adds to normal movement without accumulating acceleration or changing intrinsic momentum. Holders, glass waits and gluon restraints still take precedence. Building positions are unaffected. Gravity is not exposed in the visual level settings; edit the level source to change it. The same drift is used in playtests and throughput forecasts. Omit the declaration (or set the strength to zero) for normal movement.
 
+## Special pinball level (experimental)
+
+`Levels/Uncompleted/Z Pinball.level` is a standalone continuous-physics table, rather than a normal particle puzzle. Open it in the level editor and choose **Playtest**, or copy it into your custom levels folder to play it from level selection. Uncompleted levels remain outside the published chapters.
+
+```text
+title: Z Pinball;
+8 x 12;
+pinball: {balls=3, clear=1500, throughput=4000, cost=8000, star=10000};
+```
+
+Hold **Space** to charge the launcher, then release it. Use **A / D** or the **left / right arrows** to control the flippers. On touchscreens use the three controls below the table; both flippers can be operated simultaneously. **R** restarts and **Esc** returns. Hit the three target posts to release two bonus Z bosons for multiball. Bumpers, slingshots, targets and the two elevated crossing ramps score points. Alternate the ramps quickly for combo bonuses. Losing all active balls spends one of the three starting balls; any individual drain, even during multiball, disqualifies an unearned Star. Score thresholds are configurable in the source block and medals are banked when reached. No building placement, particle reactions or normal throughput simulation applies. The table geometry is fixed in `MainScene/pinball_physics.gd` and is not a visual-editor building layout.
+
 ## Rails
 
 Rails cost $5 each when placed from inventory. They occupy a separate layer under ordinary buildings, so one rail and one building can share a tile. Orthogonally adjacent rails automatically connect. A completed closed circuit carries its buildings one tile per grid tick, simultaneously, retaining their facing and device state. An unbranched open track shuttles back and forth, reversing all its riders together when the leading rider reaches an end. If both ends are occupied, the riders cannot move without overlapping, so the track stays still. Isolated rails and ambiguous branched tracks remain stationary. A short rectangular circuit follows its outer perimeter. A holder also carries its held particle. Movement is visually interpolated between grid ticks; collisions still use the exact tick positions. Returning to build mode restores the original placement.

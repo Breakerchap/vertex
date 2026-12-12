@@ -1663,6 +1663,9 @@ func _file_only_star() -> bool:
 
 func _open_settings() -> void:
   if parsed.has("error") or parsed.is_empty(): return
+  if parsed.has("pinball"):
+    status.text = "Pinball settings are source-only. Edit the pinball block."
+    return
   clear_settings.visible = not parsed.has("clear_count")
   throughput_settings.visible = not parsed.has("throughput_time")
   star_settings.visible = not _file_only_star()
@@ -1895,6 +1898,8 @@ func _explicit_emitter_period(declaration: String, period: float) -> String:
   return declaration.left(end) + ", " + text + declaration.substr(end)
 
 func _level_warnings(data: Dictionary) -> PackedStringArray:
+  if data.has("pinball"):
+    return PackedStringArray(["Special pinball table: use Playtest to open it. Settings are source-only."])
   var warnings := PackedStringArray()
   if data.buildings.is_empty():
     warnings.append("There are no buildings on the board.")
@@ -2089,6 +2094,15 @@ func _start_playtest() -> void:
   editor_heading.hide()
   palette.hide()
   inspector_panel.hide()
+  if parsed.has("pinball"):
+    game.get_node("Camera2D").enabled = false
+    var scene := load("res://MainScene/pinball_game.tscn") as PackedScene
+    test_game = scene.instantiate()
+    test_game.level_override = parsed.duplicate(true)
+    test_game.editor_playtest = true
+    add_child(test_game)
+    test_game.exit_playtest_requested.connect(_end_playtest)
+    return
   test_game = GAME.instantiate()
   test_game.level_override = parsed.duplicate(true)
   test_game.editor_playtest = true
@@ -2101,6 +2115,7 @@ func _end_playtest() -> void:
   if is_instance_valid(test_game): test_game.queue_free()
   test_game = null
   game.show()
+  game.get_node("Camera2D").enabled = true
   game.get_node("Camera2D").make_current()
   game.get_node("SimulationControls").visible = true
   _reset_preview()
