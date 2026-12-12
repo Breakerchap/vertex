@@ -18,6 +18,7 @@ func _ready() -> void:
   var panel_rect: Rect2 = editor.editor_panel.get_global_rect()
   assert(panel_rect.position.x >= 0 and panel_rect.position.y >= 0)
   assert(panel_rect.end.x <= viewport_size.x and panel_rect.end.y <= viewport_size.y)
+  _check_level_gravity(editor)
   await _check_adaptive_layout(editor)
   await _check_touch_scrolling()
   for chapter in LEVEL_CATALOG.chapters():
@@ -661,3 +662,46 @@ func _check_emitter_period(editor) -> void:
   assert(editor.source.text.contains("period=3") and not editor.source.text.contains("rate="))
   assert(editor.game._building_at(Vector2i(1, 1)).period == 3.0)
   assert(editor.parsed.medals.throughput == 4.0)
+
+# Exact reported level: both the free electron and the default emitter
+# must travel one tile east and one tile south per simulation grid tick.
+func _check_level_gravity(editor: Control) -> void:
+  var original: String = editor.source.text
+  var fixture := """9 x 9;
+
+throughput_medal: {period=4};
+cost_medal: {30};
+star_medal: {any: period=2};
+
+gravity: S, 1;
+stray_particle: {x=1, y=4, E, [electron], fixed=pr};
+emitter: {x=1, y=2, E, period=4, fixed=pr};
+"""
+  editor._set_source(fixture)
+  assert(not editor.parsed.has("error"), str(editor.parsed))
+  assert(editor.parsed.gravity == Vector2.DOWN, "S gravity must map to screen down.")
+  assert(editor.game.gravity == Vector2.DOWN, "The preview must receive the parsed gravity.")
+  _check_gravity_run(editor.game, true)
+  editor._reset_preview()
+  editor._start_playtest()
+  assert(is_instance_valid(editor.test_game), "The gravity level must be playable.")
+  _check_gravity_run(editor.test_game, true)
+  editor._end_playtest()
+  editor._set_source(fixture.replace("gravity: S, 1;", ""))
+  _check_gravity_run(editor.game, false)
+  editor._reset_preview()
+  editor._set_source(original)
+  print("Gravity level preview and playtest checks passed")
+
+func _check_gravity_run(game: ParticleSimulation, enabled: bool) -> void:
+  game.begin_run()
+  assert(game.gravity == (Vector2.DOWN if enabled else Vector2.ZERO))
+  game.step_simulation(1.0)
+  var particles := game._particles()
+  assert(particles.size() == 2, "Expected one stray particle and one emitted electron.")
+  particles.sort_custom(func(a: Particle, b: Particle) -> bool: return a.motion_position().y < b.motion_position().y)
+  var y_shift := 1.0 if enabled else 0.0
+  var expected := [Vector2(2, 4 + y_shift), Vector2(2, 6 + y_shift)]
+  for i in range(2):
+    assert(particles[i].motion_position().distance_to(expected[i] * SimulationGrid.CELL) < 0.01,
+      "Expected %s, got %s" % [expected[i], particles[i].motion_position() / SimulationGrid.CELL])

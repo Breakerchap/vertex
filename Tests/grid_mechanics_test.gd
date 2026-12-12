@@ -255,7 +255,7 @@ func _pusher_contacts() -> void:
     for pushed_first in [false, true]:
       for orientation in [0, 4]:
         _new_board()
-        var pusher := _device("pusher", Vector2.ZERO, {"orientation": orientation})
+        var collision_pusher := _device("pusher", Vector2.ZERO, {"orientation": orientation})
         var shift := Vector2.UP if orientation == 0 else Vector2.DOWN
         var pushed: Particle
         var target: Particle
@@ -266,7 +266,7 @@ func _pusher_contacts() -> void:
           target = _particle(target_name, Vector2.LEFT + shift)
           pushed = _particle(pushed_name, Vector2.LEFT)
         sim.step_simulation()
-        _check(sim._particles().size() == 2 and not pusher.push_up
+        _check(sim._particles().size() == 2 and not collision_pusher.push_up
           and pushed.direction.dot(shift) < -0.1 and target.direction.dot(shift) > 0.1
           and pushed.speed > 0.0 and target.speed > 0.0,
           "A pusher collision between parallel muon/quark streams must deflect both particles.")

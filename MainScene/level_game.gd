@@ -1265,6 +1265,9 @@ func _place_inventory_building(key: String, cell: Vector2i, facing := "") -> boo
 
 func begin_run() -> void:
   if simulating: return
+  # Read the authored drift at the start of every preview, playtest and
+  # normal run, including runs started after editing or restoring a board.
+  gravity = level.get("gravity", Vector2.ZERO)
   simulating = true
   completed = false
   selected_building = null
