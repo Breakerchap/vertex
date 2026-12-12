@@ -76,6 +76,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
     copy.progress = original.progress
     copy.magnetic_exit = original.magnetic_exit
     copy.glass_wait = original.glass_wait
+    copy.decay_remaining = original.decay_remaining
     copy.constituents = original.constituents.duplicate()
     copy.source_building = building_copies.get(original.source_building)
     copy.source_normal = original.source_normal
@@ -159,7 +160,7 @@ func _cycle_state() -> PackedByteArray:
     var body: Array = [particle.flavour, particle.isAnti, particle.colour, particle.charge,
       particle.mass, particle.size, particle.world_collision_radius(), particle.global_position,
       particle.direction, particle.speed, particle.progress, particle.free_flight,
-      particle.flight_cell, particle.magnetic_exit, particle.glass_wait,
+      particle.flight_cell, particle.magnetic_exit, particle.glass_wait, particle.decay_remaining,
       particle.source_normal, particle.constituents, separating, gates,
       _state_ref(particle.source_building, building_indices),
       _state_ref(particle.source_building, particle_indices),

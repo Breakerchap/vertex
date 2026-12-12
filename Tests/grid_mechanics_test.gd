@@ -593,7 +593,8 @@ func _muons_and_mass_speeds() -> void:
   var expected := {"photon": [0.0, 1.5], "neutrino": [0.0, 1.5], "anti_neutrino": [0.0, 1.5], "electron": [1.0, 1.0],
     "positron": [1.0, 1.0], "muon": [2.0, 1.0], "anti_muon": [2.0, 1.0],
     "up_r": [2.0, 1.0], "pion_zero": [3.0, 1.0], "proton": [4.0, 0.5],
-    "gluon": [0.0, 1.5], "z_boson": [5.0, 0.5], "w_plus": [5.0, 0.5], "w_minus": [5.0, 0.5]}
+    "gluon": [0.0, 1.5], "z_boson": [5.0, 0.5], "w_plus": [5.0, 0.5], "w_minus": [5.0, 0.5],
+    "tau": [3.0, 1.0], "anti_tau": [3.0, 1.0], "top_r": [2.0, 1.0], "bottom_b": [2.0, 1.0], "higgs": [5.0, 0.5]}
   _new_board()
   for name in expected:
     var particle := _particle(name, Vector2(20, 20))
@@ -605,6 +606,13 @@ func _muons_and_mass_speeds() -> void:
     ["anti_muon", "electron", ["photon", "photon", "positron"]],
     ["muon", "electron", ["electron", "electron", "neutrino", "neutrino"]],
     ["anti_muon", "positron", ["neutrino", "neutrino", "positron", "positron"]],
+    ["tau", "positron", ["muon", "photon", "photon"]],
+    ["anti_tau", "electron", ["anti_muon", "photon", "photon"]],
+    ["tau", "anti_muon", ["electron", "photon", "photon", "photon", "photon"]],
+    ["tau", "anti_tau", ["photon", "photon", "photon", "photon", "photon", "photon"]],
+    ["tau", "electron", ["electron", "muon", "neutrino", "neutrino"]],
+    ["tau", "muon", ["muon", "muon", "neutrino", "neutrino"]],
+    ["anti_tau", "anti_muon", ["anti_muon", "anti_muon", "neutrino", "neutrino"]],
   ]
   for reaction in reactions:
     _new_board()
@@ -623,10 +631,12 @@ func _muons_and_mass_speeds() -> void:
 func _neutrino_reactions() -> void:
   var conversions := {
     "neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
-      "muon": ["anti_muon"], "anti_muon": ["muon"], "proton": ["neutron"], "neutron": ["proton"],
+      "muon": ["anti_muon"], "anti_muon": ["muon"], "tau": ["anti_tau"], "anti_tau": ["tau"],
+      "top_g": ["bottom_g"], "bottom_b": ["top_b"], "proton": ["neutron"], "neutron": ["proton"],
       "delta_plus": ["delta_minus"], "delta_minus": ["delta_plus"],
       "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"]},
-    "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["electron"], "anti_muon": ["positron"],
+    "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["tau"], "anti_muon": ["anti_tau"],
+      "tau": ["electron"], "anti_tau": ["positron"], "top_r": ["top_g"], "bottom_b": ["bottom_r"],
       "up_r": ["up_g"], "up_g": ["up_b"], "down_b": ["down_r"], "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"],
       "proton": ["delta_plus"], "neutron": ["delta_minus"], "delta_plus": ["proton"], "delta_minus": ["neutron"]},
   }
@@ -667,7 +677,9 @@ func _neutrino_momentum() -> void:
   var conversions := [
     ["neutrino", "electron", "positron", 0.8],
     ["anti_neutrino", "electron", "muon", 0.8],
-    ["anti_neutrino", "muon", "electron", 0.8],
+    ["anti_neutrino", "muon", "tau", 0.8],
+    ["anti_neutrino", "tau", "electron", 0.8],
+    ["neutrino", "top_r", "bottom_r", 0.8],
     ["neutrino", "up_r", "down_r", 0.8],
     ["anti_neutrino", "up_r", "up_g", 0.8],
     ["neutrino", "proton", "neutron", 0.4],
@@ -1436,6 +1448,82 @@ func _neutrino_detectors() -> void:
       "%s should bypass rejecting detectors and be consumed by an accepting detector in live and forecast runs." % name)
     forecast.dispose()
 
+func _third_generation_and_higgs() -> void:
+  for spec in [["tau", ["anti_neutrino", "muon", "neutrino"]],
+      ["anti_tau", ["anti_muon", "anti_neutrino", "neutrino"]],
+      ["top_g", ["bottom_g", "w_plus"]], ["bottom_b", ["up_b", "w_minus"]]]:
+    _new_board()
+    var unstable := _particle(spec[0], Vector2.ZERO)
+    sim.step_simulation(4.9)
+    _check(not unstable.is_queued_for_deletion() and absf(unstable.decay_remaining - 0.1) < 0.00001, "Unstable particles must survive until five ticks.")
+    var forecast := FORECAST.new(sim, [])
+    sim.step_simulation(0.1)
+    forecast.shadow.step_simulation(0.1)
+    var names: Array[String] = []
+    var predicted: Array[String] = []
+    for product in sim._particles(): names.append(product.level_particle_name())
+    for product in forecast.shadow._particles(): predicted.append(product.level_particle_name())
+    names.sort()
+    predicted.sort()
+    _check(names == spec[1] and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts.")
+    forecast.dispose()
+
+  _new_board()
+  var heavy := _particle("top_g", Vector2.ZERO, Vector2.ZERO, 0.0)
+  sim.step_simulation(2)
+  _particle("neutrino", Vector2.LEFT)
+  sim.step_simulation(1)
+  var converted := sim._particles()
+  _check(converted.size() == 1 and converted[0].level_particle_name() == "bottom_g" and absf(converted[0].decay_remaining - 2.0) < 0.00001,
+    "Top-to-bottom conversions must preserve remaining lifetime.")
+
+  _new_board()
+  var top := _particle("top_r", Vector2.LEFT)
+  var bottom := _particle("bottom_g", Vector2.RIGHT, Vector2.LEFT)
+  sim.step_simulation(1)
+  _check(not top.is_queued_for_deletion() and not bottom.is_queued_for_deletion() and sim._particles().size() == 2,
+    "Heavy quarks must not form pions.")
+  _new_board()
+  top = _particle("top_r", Vector2.LEFT)
+  var up := _particle("up_r", Vector2.RIGHT, Vector2.LEFT)
+  sim.step_simulation(1)
+  _check(_at(top, Vector2.ZERO) and _at(up, Vector2.ZERO), "Same-colour light and heavy quarks pass through.")
+
+  _new_board()
+  var higgs := _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+  var photon := _particle("photon", Vector2(-1, 0))
+  var electron := _particle("electron", Vector2(0, -1), Vector2.DOWN)
+  var positron := _particle("positron", Vector2(0, 1), Vector2.UP)
+  sim.step_simulation(2)
+  _check(_at(photon, Vector2.ZERO) and _at(electron, Vector2.ZERO) and _at(positron, Vector2.ZERO),
+    "All moving particles in a Higgs field must travel half a tile per tick and cross without reacting.")
+  _check(not higgs.is_queued_for_deletion() and sim._particles().size() == 4,
+    "Higgs fields suppress even matter-antimatter annihilation.")
+  sim.step_simulation(1)
+  _check(_at(photon, Vector2(0.5, 0)), "A particle must retain its reduced speed in the field.")
+  _new_board()
+  higgs = _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+  var tau := _particle("tau", Vector2.ZERO, Vector2.ZERO, 0.0)
+  sim.step_simulation(6)
+  _check(not tau.is_queued_for_deletion() and is_equal_approx(tau.decay_remaining, 5.0), "Higgs fields pause decay indefinitely.")
+  var neutrino := _particle("neutrino", Vector2.LEFT)
+  sim.step_simulation(2)
+  _check(not higgs.is_queued_for_deletion() and not neutrino.is_queued_for_deletion() and not tau.is_queued_for_deletion(),
+    "Neither a Higgs nor its protected particles may be transmuted by neutrinos.")
+  higgs.queue_free()
+  neutrino.queue_free()
+  sim.step_simulation(4.9)
+  _check(not tau.is_queued_for_deletion(), "Leaving a Higgs field must resume the saved countdown.")
+  sim.step_simulation(0.1)
+  _check(tau.is_queued_for_deletion(), "Paused decay must occur after five unprotected ticks.")
+
+  _new_board()
+  _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+  var w := _particle("w_plus", Vector2.ZERO, Vector2.ZERO, 0.0)
+  electron = _particle("electron", Vector2.LEFT, Vector2.ZERO, 0.0)
+  sim.step_simulation(1)
+  _check(_at(electron, Vector2.LEFT) and _at(w, Vector2.ZERO), "W fields must not exert forces inside a Higgs field.")
+
 func _run() -> void:
   _new_board()
   sim.running = true
@@ -1467,6 +1555,7 @@ func _run() -> void:
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()
+  _third_generation_and_higgs()
   _neutrino_reactions()
   _neutrino_momentum()
   _conversion_building_state()

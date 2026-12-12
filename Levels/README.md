@@ -175,3 +175,11 @@ W bosons use `w_plus` and `w_minus`. Both have a field three tiles across. W⁺ 
 Neutrinos and antineutrinos respond to Glass and Holders and pass freely through other buildings.
 
 On Android, **Open** and **Save as…** let you choose the private game folder or device files. Choose **Device files…** to use the Android file picker for locations such as Downloads and Documents. Device files can be opened in the editor; save a copy in the private custom levels folder to see it on the level screen.
+
+## Tau, heavy quarks and Higgs bosons
+
+Use `tau`, `anti_tau`, `top_r`, `top_g`, `top_b`, `bottom_r`, `bottom_g`, `bottom_b`, and `higgs` in emitters, detectors and stray-particle presets. Detector and medal selectors `top` and `bottom` accept any colour. These particles are available through the usual particle pickers.
+
+Tau, antitau, top and bottom decay after five grid ticks outside Higgs fields. Top/bottom retain their colour on decay and cannot form hadrons. Antineutrinos now cycle charged-lepton generations instead of simply exchanging electrons and muons. See [particle rules](../Particles/README.md) for the complete additions.
+
+Higgs bosons generate a three-tile-wide field that sets moving particles' effective speed to 0.5 tiles per tick, suppresses particle interactions and pauses decay. Buildings still work normally. The continuous pinball mode does not use the ordinary reaction solver.

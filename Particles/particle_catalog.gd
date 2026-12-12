@@ -5,6 +5,15 @@ const SCENES := {
   "positron": preload("res://Particles/Types/positron.tscn"),
   "muon": preload("res://Particles/Types/muon.tscn"),
   "anti_muon": preload("res://Particles/Types/anti_muon.tscn"),
+  "tau": preload("res://Particles/Types/tau.tscn"),
+  "anti_tau": preload("res://Particles/Types/anti_tau.tscn"),
+  "top_r": preload("res://Particles/Types/top_r.tscn"),
+  "top_g": preload("res://Particles/Types/top_g.tscn"),
+  "top_b": preload("res://Particles/Types/top_b.tscn"),
+  "bottom_r": preload("res://Particles/Types/bottom_r.tscn"),
+  "bottom_g": preload("res://Particles/Types/bottom_g.tscn"),
+  "bottom_b": preload("res://Particles/Types/bottom_b.tscn"),
+  "higgs": preload("res://Particles/Types/higgs.tscn"),
   "neutrino": preload("res://Particles/Types/neutrino.tscn"),
   "anti_neutrino": preload("res://Particles/Types/anti_neutrino.tscn"),
   "photon": preload("res://Particles/Types/photon.tscn"),
@@ -40,6 +49,15 @@ const TYPES := {
   "positron": [Particle.Flavour.ELECTRON, true, Particle.ColourCharge.NONE, ""],
   "muon": [Particle.Flavour.MUON, false, Particle.ColourCharge.NONE, ""],
   "anti_muon": [Particle.Flavour.MUON, true, Particle.ColourCharge.NONE, ""],
+  "tau": [Particle.Flavour.TAU, false, Particle.ColourCharge.NONE, ""],
+  "anti_tau": [Particle.Flavour.TAU, true, Particle.ColourCharge.NONE, ""],
+  "top_r": [Particle.Flavour.TOP, false, Particle.ColourCharge.RED, "top"],
+  "top_g": [Particle.Flavour.TOP, false, Particle.ColourCharge.GREEN, "top"],
+  "top_b": [Particle.Flavour.TOP, false, Particle.ColourCharge.BLUE, "top"],
+  "bottom_r": [Particle.Flavour.BOTTOM, false, Particle.ColourCharge.RED, "bottom"],
+  "bottom_g": [Particle.Flavour.BOTTOM, false, Particle.ColourCharge.GREEN, "bottom"],
+  "bottom_b": [Particle.Flavour.BOTTOM, false, Particle.ColourCharge.BLUE, "bottom"],
+  "higgs": [Particle.Flavour.HIGGS, false, Particle.ColourCharge.NONE, ""],
   "neutrino": [Particle.Flavour.NEUTRINO, false, Particle.ColourCharge.NONE, ""],
   "anti_neutrino": [Particle.Flavour.NEUTRINO, true, Particle.ColourCharge.NONE, ""],
   "photon": [Particle.Flavour.PHOTON, false, Particle.ColourCharge.NONE, ""],
@@ -63,9 +81,9 @@ const TYPES := {
 }
 
 const SYMBOLS := {"z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
-  "w_plus": "W⁺ boson", "w_minus": "W⁻ boson"}
+  "w_plus": "W⁺ boson", "w_minus": "W⁻ boson", "higgs": "Higgs boson", "tau": "Tau", "anti_tau": "Antitau"}
 
-const QUARK_FAMILIES := ["up", "down"]
+const QUARK_FAMILIES := ["up", "down", "top", "bottom"]
 
 static func current_name(particle: String) -> String:
   return "photon" if particle in ["photon_r", "photon_g", "photon_b"] else particle
@@ -119,7 +137,7 @@ static func instantiate(flavour: Particle.Flavour, anti := false, colour := Part
   var base_colour: Particle.ColourCharge = colour
   if colour >= Particle.ColourCharge.ANTIRED:
     base_colour = colour - 3
-  if flavour in [Particle.Flavour.UP, Particle.Flavour.DOWN]:
+  if flavour in [Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM]:
     if base_colour == Particle.ColourCharge.NONE: base_colour = Particle.ColourCharge.RED
   else:
     base_colour = Particle.ColourCharge.NONE

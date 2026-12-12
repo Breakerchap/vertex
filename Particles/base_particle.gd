@@ -2,7 +2,7 @@ class_name Particle
 extends Node2D
 
 enum ColourCharge { NONE, RED, GREEN, BLUE, ANTIRED, ANTIGREEN, ANTIBLUE }
-enum Flavour { UP, DOWN, ELECTRON, PHOTON, PION_PLUS, PION_MINUS, PION_ZERO, PROTON, NEUTRON, DELTA_MINUS, DELTA_PLUS, MUON, NEUTRINO, GLUON = 14, Z_BOSON = 15, W_PLUS = 16, W_MINUS = 17 }
+enum Flavour { UP, DOWN, ELECTRON, PHOTON, PION_PLUS, PION_MINUS, PION_ZERO, PROTON, NEUTRON, DELTA_MINUS, DELTA_PLUS, MUON, NEUTRINO, GLUON = 14, Z_BOSON = 15, W_PLUS = 16, W_MINUS = 17, TAU = 18, TOP = 19, BOTTOM = 20, HIGGS = 21 }
 
 const COLOUR_TINTS := {
   ColourCharge.RED: Color(1.0, 0.35, 0.35),
@@ -29,6 +29,8 @@ var flight_cell := Vector2.ZERO
 @export var size := 1.0
 ## Mass used when resolving collisions.
 @export var mass: float = 1.0
+## Remaining lifetime in grid ticks; negative means stable.
+@export var decay_remaining: float = -1.0
 ## Original quarks, stored as (flavour, colour).
 var constituents: Array[Vector2i] = []
 var separating_from: Array[Particle] = []
@@ -119,7 +121,17 @@ func world_collision_radius() -> float:
   return shape.radius * absf(global_scale.x)
 
 func is_quark() -> bool:
+  return flavour in [Flavour.UP, Flavour.DOWN, Flavour.TOP, Flavour.BOTTOM]
+
+func is_light_quark() -> bool:
   return flavour == Flavour.UP or flavour == Flavour.DOWN
+
+func lepton_generation() -> int:
+  match flavour:
+    Flavour.ELECTRON: return 1
+    Flavour.MUON: return 2
+    Flavour.TAU: return 3
+  return 0
 
 func is_pion() -> bool:
   return flavour in [Flavour.PION_PLUS, Flavour.PION_MINUS, Flavour.PION_ZERO]
@@ -146,10 +158,11 @@ func level_particle_name() -> String:
   match flavour:
     Flavour.ELECTRON: return "positron" if isAnti else "electron"
     Flavour.MUON: return "anti_muon" if isAnti else "muon"
+    Flavour.TAU: return "anti_tau" if isAnti else "tau"
     Flavour.NEUTRINO: return "anti_neutrino" if isAnti else "neutrino"
     Flavour.PHOTON: return "photon"
-    Flavour.UP, Flavour.DOWN:
-      var name := "up" if flavour == Flavour.UP else "down"
+    Flavour.UP, Flavour.DOWN, Flavour.TOP, Flavour.BOTTOM:
+      var name: String = {Flavour.UP: "up", Flavour.DOWN: "down", Flavour.TOP: "top", Flavour.BOTTOM: "bottom"}[flavour]
       match colour:
         ColourCharge.RED: name += "_r"
         ColourCharge.GREEN: name += "_g"
@@ -166,4 +179,5 @@ func level_particle_name() -> String:
     Flavour.Z_BOSON: return "z_boson"
     Flavour.W_PLUS: return "w_plus"
     Flavour.W_MINUS: return "w_minus"
+    Flavour.HIGGS: return "higgs"
   return "unknown"

@@ -8,6 +8,8 @@ signal particle_event(kind: String, at: Vector2)
 const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const BOSON = preload("res://Particles/Boson/boson.gd")
 const W_BOSON = preload("res://Particles/Boson/w_boson.gd")
+const HIGGS_BOSON = preload("res://Particles/Boson/higgs_boson.gd")
+const LEPTON_FLAVOURS := [Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU]
 const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 const EPSILON := 0.000001
 # Round Z reflections to a subpixel grid so repeated bounces don't amplify float error.
@@ -41,6 +43,8 @@ var level_bounds: Rect2
 # A uniform drift, in tiles per grid tick, independent of particle momentum.
 var gravity := Vector2.ZERO
 var track_particle_paths := false
+# All field queries use one deterministic snapshot per internal simulation update.
+var _higgs_centres: Array[Vector2] = []
 # Speculative motion is rolled back before committing the earliest event.
 var _probing_motion := false
 var _probe_devices := {}
@@ -159,6 +163,10 @@ func _simulate_tick(time: float) -> void:
   for emitter in _active_descendants("particle_emitters"):
     emitter.step_emission(time)
   var particles := _particles()
+  _higgs_centres.clear()
+  for particle in particles:
+    if particle.flavour == Particle.Flavour.HIGGS:
+      _higgs_centres.append(particle.motion_position())
   _apply_w_fields(particles, time)
   # Gluon trail geometry updates on the existing substep cadence, but
   # completed pulls join the chronological contact queue. Ordinary
@@ -296,16 +304,23 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
   while remaining > EPSILON:
     var elapsed := time - remaining
     var particles: Array[Particle] = []
+    var aging: Array[Particle] = []
+    var first_decay := INF
     for particle in _particles():
+      if particle.decay_remaining >= 0.0 and not _in_higgs_field(particle.motion_position()):
+        aging.append(particle)
+        first_decay = minf(first_decay, particle.decay_remaining)
       if particle.flavour != Particle.Flavour.GLUON and not is_instance_valid(particle.trapped_by) and not paused.has(particle):
         particles.append(particle)
-    if particles.is_empty() and scheduled.is_empty(): return
+    if particles.is_empty() and scheduled.is_empty() and aging.is_empty(): return
     var pulls := _relative_pulls(scheduled, elapsed)
     iterations += 1
     if iterations > MAX_ORDERED_EVENTS_PER_TICK:
       # Retain a bounded fallback for degenerate, zero-time contact chains.
       push_warning("Ordered contact budget exhausted; using legacy substep for the remainder.")
+      _age_particles(aging, remaining)
       _advance_legacy_motion(particles, remaining, obstacles, tiles, pulls)
+      _expire_particles()
       return
     for particle in particles:
       for i in range(particle.separating_from.size() - 1, -1, -1):
@@ -324,7 +339,7 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
     var first_terminal := INF
     for hit in terminal_hits.values():
       first_terminal = minf(first_terminal, float(hit.time))
-    var boundary := minf(remaining, minf(device_time, minf(first_contact, first_terminal)))
+    var boundary := minf(remaining, minf(first_decay, minf(device_time, minf(first_contact, first_terminal))))
     var touches_device := device_time <= boundary + EPSILON
     var duration := boundary
     # A sweep ending exactly at a boundary can miss it by a floating-point
@@ -373,6 +388,7 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
         due.append(contact)
       else:
         break
+    _age_particles(aging, duration)
     var redirected := _resolve_particle_contacts(particles, paths, terminal_hits, due, true)
     # The pull's contact coordinates were calculated by the trail phase;
     # release its captives only at that event's actual time.
@@ -420,6 +436,7 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
         immediate.append(contact)
         scheduled.remove_at(i)
     if not immediate.is_empty(): _resolve_particle_contacts([], {}, {}, immediate, true)
+    if _expire_particles(): handled_terminal = true
     remaining = maxf(0.0, remaining - duration)
     if duration <= EPSILON and redirected.is_empty() and not handled_terminal:
       # A zero-length sweep with no state change must not loop forever.
@@ -432,6 +449,57 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
         if not particle.is_queued_for_deletion(): _settle_impact(particle, hits[particle], advance, obstacles, tiles)
       remaining = maxf(0.0, remaining - advance)
 
+func _in_higgs_field(at: Vector2) -> bool:
+  for centre in _higgs_centres:
+    if at.distance_squared_to(centre) <= HIGGS_BOSON.FIELD_RADIUS * HIGGS_BOSON.FIELD_RADIUS:
+      return true
+  return false
+
+func _higgs_contact_suppressed(a: Vector2, b: Vector2) -> bool:
+  return _in_higgs_field(a) or _in_higgs_field(b) or _in_higgs_field((a + b) * 0.5)
+
+func _age_particles(particles: Array[Particle], duration: float) -> void:
+  for particle in particles:
+    if not particle.is_queued_for_deletion():
+      particle.decay_remaining = maxf(0.0, particle.decay_remaining - duration)
+
+# Called only after committing motion, never from speculative path prediction.
+func _expire_particles() -> bool:
+  var expired := false
+  for particle in _particles():
+    if particle.decay_remaining < 0.0 or particle.decay_remaining > EPSILON: continue
+    if _in_higgs_field(particle.motion_position()): continue
+    var products: Array[Particle] = []
+    match particle.flavour:
+      Particle.Flavour.TAU:
+        products = [PARTICLES.instantiate(Particle.Flavour.MUON, particle.isAnti),
+          PARTICLES.instantiate(Particle.Flavour.NEUTRINO),
+          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, true)]
+      Particle.Flavour.TOP:
+        products = [PARTICLES.instantiate(Particle.Flavour.BOTTOM, particle.isAnti, particle.colour),
+          PARTICLES.instantiate(Particle.Flavour.W_MINUS if particle.isAnti else Particle.Flavour.W_PLUS)]
+      Particle.Flavour.BOTTOM:
+        products = [PARTICLES.instantiate(Particle.Flavour.UP, particle.isAnti, particle.colour),
+          PARTICLES.instantiate(Particle.Flavour.W_PLUS if particle.isAnti else Particle.Flavour.W_MINUS)]
+      _:
+        particle.decay_remaining = -1.0
+        continue
+    var at := particle.motion_position()
+    var axis := particle.travel_vector().normalized()
+    var momentum := axis * particle.speed * _momentum_mass(particle)
+    var holder := particle.held_by
+    if is_instance_valid(particle.trapped_by):
+      var trail := particle.trapped_by as BOSON
+      trail.release_captives()
+      trail.prune_captives()
+    _consume(particle)
+    _launch_group(products, at, momentum, axis)
+    if is_instance_valid(holder):
+      for product in products: product.released_holder = holder
+    particle_event.emit("fusion", at)
+    expired = true
+  return expired
+
 func _apply_w_fields(particles: Array[Particle], time: float) -> void:
   var radius := W_BOSON.FIELD_RADIUS
   var centers: Dictionary[Particle, Vector2] = {}
@@ -441,6 +509,7 @@ func _apply_w_fields(particles: Array[Particle], time: float) -> void:
   for particle in particles:
     if not particle.is_w_boson(): continue
     var center := particle.motion_position()
+    if _in_higgs_field(center): continue
     centers[particle] = center
     var low := Vector2i(((center - Vector2.ONE * radius) / radius).floor())
     var high := Vector2i(((center + Vector2.ONE * radius) / radius).floor())
@@ -456,6 +525,7 @@ func _apply_w_fields(particles: Array[Particle], time: float) -> void:
     if particle.flavour == Particle.Flavour.GLUON or is_instance_valid(particle.held_by) or is_instance_valid(particle.trapped_by) or particle.glass_wait > EPSILON:
       continue
     var at := particle.motion_position()
+    if _in_higgs_field(at): continue
     var nearby: Array = field_buckets.get(Vector2i((at / radius).floor()), [])
     if nearby.is_empty(): continue
     var acceleration := Vector2.ZERO
@@ -490,6 +560,12 @@ func _advance_gluons(particles: Array[Particle], time: float, obstacles: Array[N
     if particle.flavour != Particle.Flavour.GLUON: continue
     var gluon := particle as BOSON
     gluon.prune_captives()
+    # A field releases existing captives as well as preventing new captures.
+    for captive in gluon.caught:
+      if _in_higgs_field(captive.motion_position()):
+        gluon.release_captives()
+        gluon.prune_captives()
+        break
     var pull := _pull_captives(gluon, time, obstacles)
     if not pull.is_empty(): pulls.append(pull)
     if not gluon.is_queued_for_deletion(): gluons.append(gluon)
@@ -530,6 +606,11 @@ func _pull_captives(gluon: BOSON, time: float, obstacles: Array[Node]) -> Dictio
   var starts: Array[Vector2] = []
   for particle in captives: starts.append(particle.global_position)
   var contact := gluon.pull_pair(time)
+  for captive in captives:
+    if _in_higgs_field(captive.motion_position()):
+      gluon.release_captives()
+      gluon.prune_captives()
+      return {}
   var blocked := false
   for i in range(starts.size()):
     var particle := captives[i]
@@ -656,7 +737,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
       particle.progress = 0.0
       particle.magnetic_exit = Vector2.ZERO
       particle.direction = heading
-    var pace := 0.0 if held else particle.speed
+    var in_higgs := _in_higgs_field(from)
+    var pace := 0.0 if held else (0.5 if in_higgs and particle.speed > EPSILON else particle.speed)
     if held or (not drifting and (pace <= EPSILON or particle.direction.is_zero_approx())):
       path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time}))
       break
@@ -679,6 +761,8 @@ func _advance_particle(particle: Particle, time: float, obstacles: Array[Node], 
     var progress_per_tick := 0.0 if travel.is_zero_approx() else pace * SimulationGrid.CELL / travel.length()
     var velocity := travel.normalized() * pace
     var drift_velocity := velocity + gravity
+    if in_higgs and not drift_velocity.is_zero_approx():
+      drift_velocity = drift_velocity.normalized() * 0.5
     if drifting and drift_velocity.is_zero_approx():
       path.append(_motion_leg(particle, {"from": from, "to": from, "start": used, "end": time, "velocity": velocity}))
       break
@@ -818,7 +902,10 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
       elif obstacle == particle.source_building and motion.dot(particle.source_normal) > EPSILON:
         continue
       elif obstacle is BOSON:
+        if particle.flavour == Particle.Flavour.HIGGS: continue
         candidate = obstacle.sweep_trail(particle, from, motion)
+        if not candidate.is_empty() and _in_higgs_field(from + motion * float(candidate.fraction)):
+          continue
       elif not hits_buildings:
         # Neutrinos ignore buildings except detectors which accept them.
         if particle.flavour != Particle.Flavour.NEUTRINO or motion.is_zero_approx() or not obstacle.has_method("accepts") or not obstacle.accepts(particle):
@@ -1065,6 +1152,7 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       redirected[b] = contact.time
       particle_event.emit("annihilation", contact.at)
       if _passes_through(a, b): continue
+    if _higgs_contact_suppressed(contact.at_a, contact.at_b): continue
     if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
       _bounce(a, b, contact)
       var reflection_time: float = contact.get("reflection_time", contact.time)
@@ -1098,7 +1186,7 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
           if c == a or c == b or not paths.has(c) or c.is_queued_for_deletion() or redirected.has(c): continue
           if not c.is_quark() or not _can_bind(a, c) or not _can_bind(b, c): continue
           var leg := _touching_leg(c, paths[c], a, paths[a], b, paths[b], contact.time)
-          if not leg.is_empty():
+          if not leg.is_empty() and not _in_higgs_field(_position_on_leg(leg, contact.time)):
             participants.append(c)
             momentum += _momentum_mass(c) * _leg_velocity(leg)
             break
@@ -1127,6 +1215,7 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
   return redirected
 
 func _passes_through(a: Particle, b: Particle) -> bool:
+  if a.flavour == Particle.Flavour.HIGGS or b.flavour == Particle.Flavour.HIGGS: return true
   if a.is_w_boson(): return b.flavour != Particle.Flavour.NEUTRINO
   if b.is_w_boson(): return a.flavour != Particle.Flavour.NEUTRINO
   if a.is_quark() and b.is_quark(): return a.colour == b.colour
@@ -1138,10 +1227,10 @@ func _passes_through(a: Particle, b: Particle) -> bool:
 
 func _can_bind(a: Particle, b: Particle) -> bool:
   if b.is_quark() and a.is_pion(): return _can_bind(b, a)
-  if not a.is_quark() or a.isAnti: return false
+  if not a.is_light_quark() or a.isAnti: return false
   if b.is_pion():
     return not b.constituents.any(func(quark: Vector2i) -> bool: return quark.y == a.colour)
-  return b.is_quark() and not b.isAnti and a.colour != b.colour
+  return b.is_light_quark() and not b.isAnti and a.colour != b.colour
 
 func _circles_overlap(a: Particle, b: Particle) -> bool:
   var radius := a.world_collision_radius() + b.world_collision_radius()
@@ -1221,6 +1310,7 @@ func _first_contact(a: Particle, b: Particle, a_path: Array, b_path: Array) -> D
       var time := lerpf(start, end, fraction)
       var at_a := a_start + (offset_a + motion_a * fraction)
       var at_b := b_start + (offset_b + motion_b * fraction)
+      if _higgs_contact_suppressed(at_a, at_b): continue
       var contact := {"time": time, "at": (at_a + at_b) * 0.5, "at_a": at_a, "at_b": at_b,
         "velocity_a": _leg_velocity(leg_a), "velocity_b": _leg_velocity(leg_b),
         "separation": relative + motion * fraction, "leg_a": leg_a, "leg_b": leg_b}
@@ -1433,8 +1523,9 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   if neutrino.isAnti:
     match flavour:
       Particle.Flavour.ELECTRON: flavour = Particle.Flavour.MUON
-      Particle.Flavour.MUON: flavour = Particle.Flavour.ELECTRON
-      Particle.Flavour.UP, Particle.Flavour.DOWN:
+      Particle.Flavour.MUON: flavour = Particle.Flavour.TAU
+      Particle.Flavour.TAU: flavour = Particle.Flavour.ELECTRON
+      Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM:
         # Cycle the base colour, including antiquarks; instantiate() restores
         # the corresponding anticolour when isAnti is true.
         var base_colour: int = colour - 3 if colour >= Particle.ColourCharge.ANTIRED else colour
@@ -1452,9 +1543,11 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
       _: return false
   else:
     match flavour:
-      Particle.Flavour.ELECTRON, Particle.Flavour.MUON: anti = not anti
+      Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU: anti = not anti
       Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
       Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
+      Particle.Flavour.TOP: flavour = Particle.Flavour.BOTTOM
+      Particle.Flavour.BOTTOM: flavour = Particle.Flavour.TOP
       Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
         var was_positive := flavour == Particle.Flavour.PION_PLUS
         flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
@@ -1471,6 +1564,8 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
   var target_velocity: Vector2 = contact.velocity_b if other == b else contact.velocity_a
   var result := PARTICLES.instantiate(flavour, anti, colour)
   result.constituents = constituents
+  if result.decay_remaining >= 0.0 and other.decay_remaining >= 0.0:
+    result.decay_remaining = other.decay_remaining
   _consume(neutrino)
   _consume(other)
   _launch_conversion(result, target_position, target_velocity, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
@@ -1529,29 +1624,34 @@ func _launch_conversion(product: Particle, at: Vector2, velocity: Vector2, leg: 
       product.global_position = at
   product.update_motion_offset()
 
+# Charged leptons behave like stacks of one, two or three electron-equivalents.
+# Keep the ordinary electron pair on the existing perpendicular-ray path.
 func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
-  var muon := a if a.flavour == Particle.Flavour.MUON else b
-  var other := b if muon == a else a
-  if muon.flavour != Particle.Flavour.MUON: return false
-  var products: Array[Array] = []
-  if other.flavour == Particle.Flavour.MUON and muon.isAnti != other.isAnti:
-    products = [[Particle.Flavour.PHOTON, false], [Particle.Flavour.PHOTON, false],
-      [Particle.Flavour.PHOTON, false], [Particle.Flavour.PHOTON, false]]
-  elif other.flavour == Particle.Flavour.ELECTRON:
-    if muon.isAnti != other.isAnti:
-      products = [[Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.PHOTON, false], [Particle.Flavour.PHOTON, false]]
-    else:
-      products = [[Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.NEUTRINO, false],
-        [Particle.Flavour.ELECTRON, muon.isAnti], [Particle.Flavour.NEUTRINO, false]]
+  var ga := a.lepton_generation()
+  var gb := b.lepton_generation()
+  if ga == 0 or gb == 0 or maxi(ga, gb) == 1: return false
+  var heavy := a if ga >= gb else b
+  var light := b if heavy == a else a
+  var high := maxi(ga, gb)
+  var low := mini(ga, gb)
+  var products: Array[Particle] = []
+  if heavy.isAnti != light.isAnti:
+    var survivor := high - low
+    if survivor > 0:
+      products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[survivor - 1], heavy.isAnti))
+    for i in range(2 * low):
+      products.append(PARTICLES.instantiate(Particle.Flavour.PHOTON))
+  elif high != low:
+    products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[high - 2], heavy.isAnti))
+    products.append(PARTICLES.instantiate(Particle.Flavour.NEUTRINO))
+    products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[low - 1], light.isAnti))
+    products.append(PARTICLES.instantiate(Particle.Flavour.NEUTRINO))
   else:
     return false
   var at := _reaction_site(a, b, contact.at)
   var momentum := _combined_momentum(a, b, contact)
-  var axis := _reaction_axis(contact) * (1.0 if muon == a else -1.0)
-  var spawned: Array[Particle] = []
-  for spec in products:
-    spawned.append(PARTICLES.instantiate(spec[0], spec[1]))
-  _launch_group(spawned, at, momentum, axis)
+  var axis := _reaction_axis(contact) * (1.0 if heavy == a else -1.0)
+  _launch_group(products, at, momentum, axis)
   particle_event.emit("annihilation", at)
   _consume(a)
   _consume(b)
