@@ -594,7 +594,8 @@ func _muons_and_mass_speeds() -> void:
     "positron": [1.0, 1.0], "muon": [2.0, 1.0], "anti_muon": [2.0, 1.0],
     "up_r": [2.0, 1.0], "pion_zero": [3.0, 1.0], "proton": [4.0, 0.5],
     "gluon": [0.0, 1.5], "z_boson": [5.0, 0.5], "w_plus": [5.0, 0.5], "w_minus": [5.0, 0.5],
-    "tau": [3.0, 1.0], "anti_tau": [3.0, 1.0], "top_r": [2.0, 1.0], "bottom_b": [2.0, 1.0], "higgs": [5.0, 0.5]}
+    "tau": [3.0, 1.0], "anti_tau": [3.0, 1.0], "top_r": [3.0, 1.0], "top_g": [3.0, 1.0], "top_b": [3.0, 1.0],
+    "bottom_r": [3.0, 1.0], "bottom_g": [3.0, 1.0], "bottom_b": [3.0, 1.0], "higgs": [5.0, 0.5]}
   _new_board()
   for name in expected:
     var particle := _particle(name, Vector2(20, 20))
@@ -1448,6 +1449,68 @@ func _neutrino_detectors() -> void:
       "%s should bypass rejecting detectors and be consumed by an accepting detector in live and forecast runs." % name)
     forecast.dispose()
 
+func _heavy_quark_exchange() -> void:
+  var reactions := [["top", "down", "bottom", "up"],
+    ["bottom", "up", "top", "down"], ["top", "bottom", "bottom", "top"],
+    ["down", "top", "up", "bottom"], ["up", "bottom", "down", "top"],
+    ["bottom", "top", "top", "bottom"]]
+  for reaction in reactions:
+    for left_colour in ["_r", "_g", "_b"]:
+      for right_colour in ["_r", "_g", "_b"]:
+        _new_board()
+        var a := _particle(reaction[0] + left_colour, Vector2.LEFT)
+        var b := _particle(reaction[1] + right_colour, Vector2.RIGHT, Vector2.LEFT)
+        if a.decay_remaining >= 0.0: a.decay_remaining = 3.5
+        if b.decay_remaining >= 0.0: b.decay_remaining = 4.5
+        var remaining_a := a.decay_remaining
+        var remaining_b := b.decay_remaining
+        var forecast := FORECAST.new(sim, [])
+        sim.step_simulation(2.0)
+        forecast.shadow.step_simulation(2.0)
+        var expected_a: String = (reaction[0] if left_colour == right_colour else reaction[2]) + left_colour
+        var expected_b: String = (reaction[1] if left_colour == right_colour else reaction[3]) + right_colour
+        for board in [sim, forecast.shadow]:
+          var products: Array[Particle] = board._particles()
+          _check(products.size() == 2, "Quark exchange must retain exactly two quarks.")
+          if products.size() != 2: continue
+          var first: Particle = products[0]
+          var second: Particle = products[1]
+          _check(first.level_particle_name() == expected_a and second.level_particle_name() == expected_b,
+            "Heavy quarks must exchange flavours only across different colours.")
+          _check(first.direction == Vector2.RIGHT and second.direction == Vector2.LEFT and _at(first, Vector2.RIGHT) and _at(second, Vector2.LEFT),
+            "Exchange must preserve each quark's trajectory without bouncing or repeating while overlapping.")
+          _check(is_equal_approx(first.speed, 1.0) and is_equal_approx(second.speed, 1.0), "Exchange must preserve both speeds.")
+          _check(is_equal_approx(first.decay_remaining, maxf(-1.0, remaining_a - 2.0))
+            and is_equal_approx(second.decay_remaining, maxf(-1.0, remaining_b - 2.0)),
+            "Exchange must preserve independent decay timers and stable light quarks.")
+        forecast.dispose()
+
+  for pair in [["top_r", "up_g"], ["bottom_b", "down_r"], ["top_g", "muon"], ["bottom_r", "anti_muon"]]:
+    _new_board()
+    var heavy := _particle(pair[0], Vector2.LEFT)
+    var light := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
+    sim.step_simulation(2.0)
+    _check(light.is_queued_for_deletion() and not heavy.is_queued_for_deletion() and _at(heavy, Vector2.RIGHT)
+      and heavy.direction == Vector2.RIGHT and is_equal_approx(heavy.speed, 1.0),
+      "Heavy quarks must use standard unequal-mass absorption for non-exchange contacts.")
+
+  for pair in [["top_r", "top_g"], ["bottom_r", "bottom_b"], ["top_g", "pion_zero"], ["bottom_b", "tau"]]:
+    _new_board()
+    var a := _particle(pair[0], Vector2.LEFT)
+    var b := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
+    sim.step_simulation(2.0)
+    _check(not a.is_queued_for_deletion() and not b.is_queued_for_deletion() and sim._particles().size() == 2
+      and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT,
+      "Non-exchanging mass-three particles must use the normal equal-mass bounce.")
+
+  _new_board()
+  _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+  var top := _particle("top_r", Vector2.LEFT)
+  var down := _particle("down_g", Vector2.RIGHT, Vector2.LEFT)
+  sim.step_simulation(2.0)
+  _check(not top.is_queued_for_deletion() and not down.is_queued_for_deletion() and _at(top, Vector2.ZERO) and _at(down, Vector2.ZERO)
+    and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark exchange and pause decay.")
+
 func _third_generation_and_higgs() -> void:
   for spec in [["tau", ["anti_neutrino", "muon", "neutrino"]],
       ["anti_tau", ["anti_muon", "anti_neutrino", "neutrino"]],
@@ -1476,18 +1539,6 @@ func _third_generation_and_higgs() -> void:
   var converted := sim._particles()
   _check(converted.size() == 1 and converted[0].level_particle_name() == "bottom_g" and absf(converted[0].decay_remaining - 2.0) < 0.00001,
     "Top-to-bottom conversions must preserve remaining lifetime.")
-
-  _new_board()
-  var top := _particle("top_r", Vector2.LEFT)
-  var bottom := _particle("bottom_g", Vector2.RIGHT, Vector2.LEFT)
-  sim.step_simulation(1)
-  _check(not top.is_queued_for_deletion() and not bottom.is_queued_for_deletion() and sim._particles().size() == 2,
-    "Heavy quarks must not form pions.")
-  _new_board()
-  top = _particle("top_r", Vector2.LEFT)
-  var up := _particle("up_r", Vector2.RIGHT, Vector2.LEFT)
-  sim.step_simulation(1)
-  _check(_at(top, Vector2.ZERO) and _at(up, Vector2.ZERO), "Same-colour light and heavy quarks pass through.")
 
   _new_board()
   var higgs := _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1560,6 +1611,7 @@ func _run() -> void:
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()
+  _heavy_quark_exchange()
   _third_generation_and_higgs()
   _neutrino_reactions()
   _neutrino_momentum()

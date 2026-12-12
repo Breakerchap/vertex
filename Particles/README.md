@@ -7,7 +7,7 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 ## Third generation and Higgs fields
 
 - Tau and antitau have mass 3, speed 1 and a five-grid-tick lifetime.
-- Top and bottom quarks have mass 2, speed 1 and a five-grid-tick lifetime. All three colour charges are available. They pass through quarks of their own colour, bounce off differently coloured quarks, and cannot bind into hadrons. Other collisions use the usual mass rules.
+- Top and bottom quarks have mass 3, speed 1 and a five-grid-tick lifetime. All three colour charges are available. They pass through quarks of their own colour and cannot bind into hadrons. Different-colour quarks of opposite up/down type exchange flavour if at least one is heavy (see below). All other collisions use the ordinary mass rules: equal masses bounce; the lighter particle is consumed when masses differ, leaving the heavier particle's motion unchanged.
 - The Higgs has mass 5 and speed 0.5. Its circular field is three tiles across. Moving particles inside travel at 0.5 tiles per tick (including photons, neutrinos and gluon tips); stationary, held and glass-delayed particles remain stationary. Intrinsic speed is preserved. Field membership is sampled at internal simulation-update resolution, including during motion and contact checks; overlapping fields do not stack.
 - No particle-particle reactions, reflections, W forces or gluon captures occur inside the field. Captives entering a field are released. The Higgs itself passes through other particles; neither neutrino variant converts it. Building interactions remain normal.
 - Decay counts elapsed grid time, including while held or delayed by glass, but pauses in the Higgs field. New unstable particles start at five ticks; transmutation of an unstable particle into another unstable particle preserves its remaining lifetime. Decay creates fresh products.
@@ -18,6 +18,32 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 | Antitau | Antimuon + neutrino + antineutrino |
 | Top | Bottom of the same colour + W+ |
 | Bottom | Up of the same colour + W- |
+
+### Mass hierarchy
+
+| Mass | Particles |
+|---|---|
+| 0 | Photon, neutrino, antineutrino, gluon |
+| 1 | Electron, positron |
+| 2 | Up/down quarks, muon, antimuon |
+| 3 | Pions, tau, antitau, top/bottom quarks |
+| 4 | Baryons |
+| 5 | W/Z and Higgs bosons |
+
+Special particle interactions take precedence over the standard mass rules.
+
+### Heavy quark flavour exchange
+
+For different-colour quarks of the same matter/antimatter status:
+
+| | Up | Down | Top | Bottom |
+|---|---|---|---|---|
+| Up | π⁺ | π⁰ | Standard | Exchange |
+| Down | π⁰ | π⁻ | Exchange | Standard |
+| Top | Standard | Exchange | Standard | Exchange |
+| Bottom | Exchange | Standard | Exchange | Standard |
+
+The pion entries apply to ordinary matter only. For the three exchange reactions, both particles switch between up-type and down-type within their original generation: top + down → bottom + up; bottom + up → top + down; top + bottom → bottom + top. Each retains its colour, matter/antimatter status, motion and remaining decay time. Products pass through each other without triggering another exchange during the same contact. Same-colour quarks pass through unchanged; mixed matter/antimatter contacts retain their existing rules. The Higgs field suppresses exchange like other reactions.
 
 ### Charged leptons
 
