@@ -1183,6 +1183,10 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       redirected[a] = contact.time
       redirected[b] = contact.time
       continue
+    if _quark_exchange(a, b, contact, redirected):
+      redirected[a] = contact.time
+      redirected[b] = contact.time
+      continue
     if _can_bind(a, b):
       var participants: Array[Particle] = [a, b]
       var momentum := _combined_momentum(a, b, contact)
@@ -1229,6 +1233,39 @@ func _passes_through(a: Particle, b: Particle) -> bool:
   if b.flavour == Particle.Flavour.PHOTON:
     return a.flavour == Particle.Flavour.NEUTRINO
   return a.flavour == Particle.Flavour.ELECTRON and b.flavour == Particle.Flavour.ELECTRON and a.isAnti == b.isAnti
+
+# Heavy quarks exchange up/down-type flavour within their own generation.
+# Same-colour and matter/antimatter pairs keep their existing collision rules.
+func _quark_exchange(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary) -> bool:
+  if not a.is_quark() or not b.is_quark() or a.colour == b.colour or a.isAnti != b.isAnti: return false
+  if a.is_light_quark() and b.is_light_quark(): return false
+  var a_up_type := a.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
+  var b_up_type := b.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
+  if a_up_type == b_up_type: return false
+  var first := _exchange_quark_product(a, contact.at_a, contact.velocity_a, contact.get("leg_a", {}), contact.time)
+  var second := _exchange_quark_product(b, contact.at_b, contact.velocity_b, contact.get("leg_b", {}), contact.time)
+  # The products travel through each other rather than exchanging repeatedly
+  # while their hitboxes still overlap.
+  _keep_separating(first, second)
+  redirected[first] = contact.time
+  redirected[second] = contact.time
+  particle_event.emit("fusion", contact.at)
+  return true
+
+func _exchange_quark_product(original: Particle, at: Vector2, velocity: Vector2, leg: Dictionary, time: float) -> Particle:
+  var flavour := original.flavour
+  match flavour:
+    Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
+    Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
+    Particle.Flavour.TOP: flavour = Particle.Flavour.BOTTOM
+    Particle.Flavour.BOTTOM: flavour = Particle.Flavour.TOP
+  var product := PARTICLES.instantiate(flavour, original.isAnti, original.colour)
+  product.decay_remaining = original.decay_remaining
+  var released := _contact_holder(original, leg)
+  _consume(original)
+  _launch_conversion(product, at, velocity, leg, time)
+  if is_instance_valid(released): product.released_holder = released
+  return product
 
 func _can_bind(a: Particle, b: Particle) -> bool:
   if b.is_quark() and a.is_pion(): return _can_bind(b, a)
