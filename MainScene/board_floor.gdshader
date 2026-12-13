@@ -60,7 +60,8 @@ void fragment() {
   vec4 base = texture(TEXTURE, uv);
   vec3 colour = base.rgb * chapter_tint;
   uint hash = cell_hash(cell, 0u);
-  uint variant = hash % 100u;
+  // Keep roughly one third of the previously decorated tiles.
+  uint variant = hash % 300u;
   float pixel = max(max(fwidth(grid.x), fwidth(grid.y)), 0.0001);
   float aa = min(pixel * 0.5, 0.02);
   float detail_fade = smoothstep(14.0, 36.0, 1.0 / pixel);
@@ -68,25 +69,29 @@ void fragment() {
 
   // Most cells remain plain. The shallow markings borrow the original flat
   // tile's visual language, never using particle or building artwork.
-  if (variant >= 72u && variant < 84u) {
+  if (variant >= 272u && variant < 284u) {
     float panel = rect_mask(uv, vec2(0.13), vec2(0.87), aa);
     float inside = rect_mask(uv, vec2(0.15), vec2(0.85), aa);
     shade -= 0.065 * (panel - inside) + 0.018 * inside;
-  } else if (variant >= 84u && variant < 92u) {
+  } else if (variant >= 284u && variant < 292u) {
     float bolts = bolt(uv, vec2(0.14, 0.14), aa)
       + bolt(uv, vec2(0.86, 0.14), aa)
       + bolt(uv, vec2(0.14, 0.86), aa)
       + bolt(uv, vec2(0.86, 0.86), aa);
     shade -= 0.10 * bolts;
-  } else if (variant >= 92u && variant < 97u) {
-    // Small recessed grille off-centre, rather than a building-sized icon.
-    float grille = rect_mask(uv, vec2(0.64, 0.59), vec2(0.89, 0.87), aa);
+  } else if (variant >= 292u && variant < 297u) {
+    // Independently choose one of the four corners using the stable cell hash.
+    uint corner = cell_hash(cell, 0x94d3u) & 3u;
+    vec2 vent_uv = uv;
+    if ((corner & 1u) != 0u) { vent_uv.x = 1.0 - vent_uv.x; }
+    if ((corner & 2u) != 0u) { vent_uv.y = 1.0 - vent_uv.y; }
+    float grille = rect_mask(vent_uv, vec2(0.64, 0.59), vec2(0.89, 0.87), aa);
     shade -= 0.045 * grille;
     for (int i = 0; i < 4; i++) {
       float y = 0.63 + float(i) * 0.055;
-      shade -= 0.09 * rect_mask(uv, vec2(0.68, y), vec2(0.85, y + 0.018), aa);
+      shade -= 0.09 * rect_mask(vent_uv, vec2(0.68, y), vec2(0.85, y + 0.018), aa);
     }
-  } else if (variant >= 97u) {
+  } else if (variant >= 297u) {
     // Two small stencilled digits, derived from the cell's stable hash.
     uint code = (hash >> 8u) % 100u;
     float digit_aa = min(aa / 0.075, 0.10);
@@ -100,7 +105,7 @@ void fragment() {
   // Each group shares a hash; end caps are clipped at the board edge.
   ivec2 horizontal = ivec2(cell.x / 4, cell.y);
   ivec2 vertical = ivec2(cell.x, cell.y / 4);
-  if (cell_hash(horizontal, 0x6812u) % 100u < 3u) {
+  if (cell_hash(horizontal, 0x6812u) % 300u < 3u) {
     float start = cell.x % 4 == 0 ? 0.10 : 0.0;
     float end = cell.x % 4 == 3 || cell.x == int(board_size.x) - 1 ? 0.90 : 1.0;
     float strip = rect_mask(uv, vec2(start, 0.78), vec2(end, 0.82), aa);
@@ -108,7 +113,7 @@ void fragment() {
     shade -= 0.075 * strip;
     shade += 0.025 * highlight;
   }
-  if (cell_hash(vertical, 0xa157u) % 100u < 3u) {
+  if (cell_hash(vertical, 0xa157u) % 300u < 3u) {
     float start = cell.y % 4 == 0 ? 0.10 : 0.0;
     float end = cell.y % 4 == 3 || cell.y == int(board_size.y) - 1 ? 0.90 : 1.0;
     float strip = rect_mask(uv, vec2(0.78, start), vec2(0.82, end), aa);
