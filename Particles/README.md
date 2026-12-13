@@ -19,7 +19,7 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 | Top | Up of the same colour + positron |
 | Bottom | Down of the same colour + electron |
 
-Tau decay sends the muon forward and the two neutrinos in opposite directions exactly perpendicular to the parent heading. Both neutrinos have zero forward velocity component and travel at 1.5 tiles per tick. A stationary parent uses the same deterministic east/west reference axis as other group reactions.
+Tau decay sends the muon forward and the two neutrinos in opposite directions exactly perpendicular to the parent heading. Both neutrinos have zero forward velocity component and travel at 1.5 tiles per tick. A stationary parent uses its last heading, or east if there is no heading. Top/bottom decay uses a two-body momentum triangle: the light quark and charged lepton travel at standard speed on separate rays, matching the parent's momentum magnitude where possible. Their directions stay at least 45° apart.
 
 ### Mass hierarchy
 
@@ -53,7 +53,11 @@ Three matter quarks with distinct red, green and blue colours may form a baryon,
 
 ### Charged leptons
 
-For opposite-charge charged leptons of generations a and b, annihilate the smaller stack into 2 × min(a,b) photons; retain a lepton of generation |a-b| and the heavier lepton's charge if the difference is nonzero. Electron–positron products retain the existing perpendicular-ray rule. For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two neutrinos in opposite directions perpendicular to the combined incoming momentum (relative collision axis when momentum is zero). Equal-charge electrons pass; equal-charge muons and taus bounce.
+For opposite-charge charged leptons of generations a and b, annihilate the smaller stack into 2 × min(a,b) photons; retain a lepton of generation |a-b| and the heavier lepton's charge if the difference is nonzero. The survivor follows the combined incoming momentum (relative collision axis if zero), and mirrored photon pairs carry the remaining longitudinal momentum as closely as their fixed speed and minimum 20° angular spacing permit. Sideways photon momenta cancel. Balanced complete annihilation retains the original four- or six-ray burst; electron–positron products retain the existing perpendicular-ray rule.
+
+For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two neutrinos in opposite directions perpendicular to the combined incoming momentum (relative collision axis when momentum is zero). The two charged products use distinct axial or diagonal rays, excluding the neutrino directions. Choose the pair that best matches the incoming momentum while favouring the original lanes; all products travel at standard speeds and have at least 45° of angular separation. Neutrinos do not carry reaction momentum. Equal-charge electrons pass; equal-charge muons and taus bounce.
+
+These are deterministic gameplay rules, not a relativistic particle model: where fixed speeds and angular separation conflict with exact momentum conservation, the game prioritises distinct trajectories and normal speeds.
 
 ### Neutrino conversions
 

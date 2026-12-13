@@ -12,6 +12,10 @@ const HIGGS_BOSON = preload("res://Particles/Boson/higgs_boson.gd")
 const LEPTON_FLAVOURS := [Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU]
 const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 const EPSILON := 0.000001
+# Distinct rays avoid overlapping products at the standard mass-based speeds.
+const MIN_PHOTON_ANGLE := PI / 9.0
+const MIN_DECAY_ANGLE := PI / 4.0
+const SEPARATION_TOLERANCE := SimulationGrid.CELL * 0.0001
 # Round Z reflections to a subpixel grid so repeated bounces don't amplify float error.
 const REFLECTION_QUANTUM := 1.0 / 2048.0
 const W_FIELD_ACCELERATION := 2.0
@@ -486,14 +490,15 @@ func _expire_particles() -> bool:
         continue
     var at := particle.motion_position()
     var axis := particle.travel_vector().normalized()
-    var momentum := axis * particle.speed * _momentum_mass(particle)
+    var moving := not is_instance_valid(particle.held_by) and not is_instance_valid(particle.trapped_by) and particle.glass_wait <= EPSILON
+    var momentum := axis * particle.speed * _momentum_mass(particle) if moving else Vector2.ZERO
     var holder := particle.held_by
     if is_instance_valid(particle.trapped_by):
       var trail := particle.trapped_by as BOSON
       trail.release_captives()
       trail.prune_captives()
     _consume(particle)
-    _launch_group(products, at, momentum, axis)
+    _launch_decay(products, at, momentum, axis)
     if is_instance_valid(holder):
       for product in products: product.released_holder = holder
     particle_event.emit("fusion", at)
@@ -1290,7 +1295,10 @@ func _can_bind(a: Particle, b: Particle) -> bool:
   return a.is_light_quark() and b.is_light_quark() and _distinct_matter_quarks(a, b)
 
 func _circles_overlap(a: Particle, b: Particle) -> bool:
-  var radius := a.world_collision_radius() + b.world_collision_radius()
+  # Only used to release the temporary separation exemption. A rounded
+  # contact point can land just outside the mathematical hitbox; do not
+  # immediately re-enable collisions between newly exchanged quarks.
+  var radius := a.world_collision_radius() + b.world_collision_radius() + SEPARATION_TOLERANCE
   return a.motion_position().distance_squared_to(b.motion_position()) <= radius * radius
 
 func _leg_velocity(leg: Dictionary) -> Vector2:
@@ -1739,10 +1747,20 @@ func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
   var at := _reaction_site(a, b, contact.at)
   var momentum := _combined_momentum(a, b, contact)
   var axis := _reaction_axis(contact) * (1.0 if heavy == a else -1.0)
-  _launch_group(products, at, momentum, axis)
-  particle_event.emit("annihilation", at)
+  var heavy_velocity: Vector2 = contact.velocity_a if heavy == a else contact.velocity_b
+  var light_velocity: Vector2 = contact.velocity_b if heavy == a else contact.velocity_a
+  var released := _contact_holder(heavy, contact.get("leg_a" if heavy == a else "leg_b", {}))
+  if not is_instance_valid(released):
+    released = _contact_holder(light, contact.get("leg_a" if light == a else "leg_b", {}))
   _consume(a)
   _consume(b)
+  if heavy.isAnti != light.isAnti:
+    _launch_annihilation(products, at, momentum, axis)
+  else:
+    _launch_lepton_scatter(products, at, momentum, axis, heavy_velocity, light_velocity)
+  if is_instance_valid(released):
+    for product in products: product.released_holder = released
+  particle_event.emit("annihilation", at)
   return true
 
 func _pair_reaction(a: Particle, b: Particle, contact: Dictionary, flavour: Particle.Flavour, anti := false) -> void:
@@ -1779,31 +1797,131 @@ func _launch_pair(first: Particle, second: Particle, at: Vector2, momentum: Vect
   _launch_product(second, centre, (shared - sideways) / _momentum_mass(second))
   _keep_separating(first, second)
 
-func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, axis: Vector2) -> void:
-  var shared := momentum / products.size()
-  var spread := 0.0
-  for product in products:
-    spread += product.speed * _momentum_mass(product) / products.size()
-  spread = maxf(1.0, spread)
-  # A product can only come to rest if the two momentum magnitudes match.
-  if is_equal_approx(spread, shared.length()): spread *= 1.1
-  if axis.is_zero_approx(): axis = Vector2.RIGHT
-  var forward := axis.normalized() if momentum.is_zero_approx() else momentum.normalized()
-  var transverse := forward.orthogonal()
-  var neutrino_index := 0
+# Use the resultant momentum as the reaction frame, with the relative
+# collision axis as a deterministic fallback for balanced contacts.
+func _reaction_forward(momentum: Vector2, axis: Vector2) -> Vector2:
+  if not momentum.is_zero_approx(): return momentum.normalized()
+  if not axis.is_zero_approx(): return axis.normalized()
+  return Vector2.RIGHT
+
+func _standard_momentum(product: Particle) -> float:
+  return _momentum_mass(product) * product.standard_speed()
+
+func _launch_rays(products: Array[Particle], at: Vector2, headings: Array[Vector2]) -> void:
   var centre := _safe_reaction_centre(at)
   for i in range(products.size()):
     var product := products[i]
-    var outward := axis.rotated(TAU * i / products.size()) * spread
-    var heading := (shared + outward).normalized()
-    if product.flavour == Particle.Flavour.NEUTRINO:
-      # A neutrino carries no share of the incoming momentum in Vertex.
-      # Emit each pair in exactly opposite perpendicular directions, including
-      # off-grid headings. Do not add the shared forward velocity.
-      heading = transverse if neutrino_index % 2 == 0 else -transverse
-      neutrino_index += 1
-    _launch_product(product, centre, heading * product.standard_speed())
+    _launch_product(product, centre, headings[i].normalized() * product.standard_speed())
     for previous in range(i): _keep_separating(product, products[previous])
+
+# Tau decay has a fixed axial muon and two transverse neutrino rays.
+# For heavy-quark decay use a two-body momentum triangle rather than
+# arbitrarily sending the lighter product backwards at every speed.
+func _launch_decay(products: Array[Particle], at: Vector2, momentum: Vector2, axis: Vector2) -> void:
+  var forward := _reaction_forward(momentum, axis)
+  var headings: Array[Vector2] = []
+  if products.size() == 3:
+    headings.assign([forward, forward.orthogonal(), -forward.orthogonal()])
+  else:
+    var first := _standard_momentum(products[0])
+    var second := _standard_momentum(products[1])
+    var minimum := absf(first - second)
+    var maximum := sqrt(first * first + second * second + 2.0 * first * second * cos(MIN_DECAY_ANGLE))
+    # The momentum triangle is exact where the standard speeds allow it.
+    # Never force collinear products just to match an impossible magnitude.
+    var target := clampf(momentum.length(), minimum, maximum)
+    if target <= EPSILON:
+      headings.assign([forward.orthogonal(), -forward.orthogonal()])
+    else:
+      var first_angle := acos(clampf((target * target + first * first - second * second) / (2.0 * target * first), -1.0, 1.0))
+      var second_angle := acos(clampf((target * target + second * second - first * first) / (2.0 * target * second), -1.0, 1.0))
+      headings.assign([forward.rotated(first_angle), forward.rotated(-second_angle)])
+  _launch_rays(products, at, headings)
+
+# A fan is built from mirrored photon pairs. Compressing the angles changes
+# their longitudinal momentum monotonically without adding sideways recoil.
+func _photon_fan_momentum(pair_count: int, compression: float) -> float:
+  var total := 0.0
+  for i in range(pair_count):
+    var rest_angle := PI * (float(i) + 0.5) / float(pair_count)
+    var compressed_angle := float(i + 1) * MIN_PHOTON_ANGLE
+    total += 3.0 * cos(lerpf(rest_angle, compressed_angle, compression))
+  return total
+
+func _photon_fan(forward: Vector2, pair_count: int, residual: float) -> Array[Vector2]:
+  var result: Array[Vector2] = []
+  var target := minf(absf(residual), _photon_fan_momentum(pair_count, 1.0))
+  var low := 0.0
+  var high := 1.0
+  # Solve for the achievable longitudinal momentum while retaining angular
+  # separation and fixed light speed. No velocity is normalised after adding
+  # an independent drift, which was the source of the old uneven fan.
+  if target > EPSILON:
+    for iteration in range(24):
+      var middle := (low + high) * 0.5
+      if _photon_fan_momentum(pair_count, middle) < target:
+        low = middle
+      else:
+        high = middle
+  var compression := (low + high) * 0.5 if target > EPSILON else 0.0
+  for i in range(pair_count):
+    var rest_angle := PI * (float(i) + 0.5) / float(pair_count)
+    var angle := lerpf(rest_angle, float(i + 1) * MIN_PHOTON_ANGLE, compression)
+    if residual < 0.0: angle = PI - angle
+    result.append(forward.rotated(angle))
+    result.append(forward.rotated(-angle))
+  return result
+
+func _launch_annihilation(products: Array[Particle], at: Vector2, momentum: Vector2, axis: Vector2) -> void:
+  var forward := _reaction_forward(momentum, axis)
+  var headings: Array[Vector2] = []
+  var photon_count := products.size()
+  var residual := momentum.length()
+  if products[0].flavour != Particle.Flavour.PHOTON:
+    # The surviving generation always follows the resultant momentum. The
+    # photon fan carries as much of the remaining momentum as possible.
+    headings.append(forward)
+    photon_count -= 1
+    residual -= _standard_momentum(products[0])
+  if photon_count == products.size() and momentum.is_zero_approx():
+    # Preserve the familiar cardinal cross for balanced muon annihilation
+    # and the six evenly spaced rays for balanced tau annihilation.
+    for i in range(photon_count):
+      headings.append(forward.rotated(TAU * float(i) / float(photon_count)))
+  else:
+    headings.append_array(_photon_fan(forward, photon_count >> 1, residual))
+  _launch_rays(products, at, headings)
+
+# Same-charge collisions leave two charged leptons and a transverse neutrino
+# pair. Select separate axial/diagonal rays for the leptons, favouring the
+# closest momentum match and their original lanes. Exclude the neutrino axis
+# so four distinct rays always leave the contact.
+func _launch_lepton_scatter(products: Array[Particle], at: Vector2, momentum: Vector2, axis: Vector2,
+    heavy_velocity: Vector2, light_velocity: Vector2) -> void:
+  var forward := _reaction_forward(momentum, axis)
+  var transverse := forward.orthogonal()
+  var candidates: Array[Vector2] = [forward, -forward, forward.rotated(PI / 4.0),
+    forward.rotated(-PI / 4.0), forward.rotated(3.0 * PI / 4.0), forward.rotated(-3.0 * PI / 4.0)]
+  # The existing product order is lowered heavy, neutrino, light, neutrino.
+  var heavy_weight := _standard_momentum(products[0])
+  var light_weight := _standard_momentum(products[2])
+  var heavy_heading := forward
+  var light_heading := -forward
+  var best := INF
+  for i in range(candidates.size()):
+    for j in range(candidates.size()):
+      if i == j: continue
+      var error := candidates[i] * heavy_weight + candidates[j] * light_weight - momentum
+      var longitudinal := error.dot(forward)
+      var lateral := error.dot(transverse)
+      var lane_cost := 2.0 - candidates[i].dot(heavy_velocity.normalized()) - candidates[j].dot(light_velocity.normalized())
+      var score := longitudinal * longitudinal + 2.0 * lateral * lateral + 0.1 * lane_cost
+      if score < best - EPSILON:
+        best = score
+        heavy_heading = candidates[i]
+        light_heading = candidates[j]
+  var headings: Array[Vector2] = [heavy_heading, transverse, light_heading, -transverse]
+  _launch_rays(products, at, headings)
 
 # Keep intentional grid-aligned reaction output where safe, but do not
 # snap across the solid geometry of an emitter or wall.

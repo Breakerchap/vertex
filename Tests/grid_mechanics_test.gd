@@ -1678,6 +1678,104 @@ func _decay_neutrino_directions() -> void:
       _check(sim._muon_reaction(a, b, contact), "Expected a same-charge lepton reaction.")
       _check_neutrino_rays(sim._particles(), forward, pair[0] + " + " + pair[1])
 
+# Regression coverage for the new reaction-specific exit momentum rules.
+func _check_distinct_rays(products: Array[Particle], min_angle: float, context: String) -> void:
+  for i in range(products.size()):
+    var first := products[i].direction.normalized()
+    _check(not first.is_zero_approx() and is_equal_approx(products[i].speed, products[i].standard_speed()),
+      context + ": each product must launch at its normal speed.")
+    for j in range(i + 1, products.size()):
+      var second := products[j].direction.normalized()
+      _check(first.dot(second) <= cos(min_angle) + 0.0001, context + ": two products were launched too close together.")
+
+func _reaction_exit_momentum() -> void:
+  # Every higher-generation opposite-charge reaction, including both
+  # charge conjugates, balanced, diagonal, glancing and co-moving contacts.
+  var pairs := [["tau", "anti_tau"], ["tau", "anti_muon"], ["anti_tau", "muon"],
+    ["tau", "positron"], ["anti_tau", "electron"], ["muon", "anti_muon"],
+    ["muon", "positron"], ["anti_muon", "electron"]]
+  var motions := [[Vector2.RIGHT, Vector2.LEFT], [Vector2(0.8, 0.6), Vector2.LEFT * 0.4],
+    [Vector2.ONE.normalized(), Vector2.DOWN], [Vector2.LEFT, Vector2.LEFT],
+    [Vector2.RIGHT * 0.25, Vector2.LEFT * 0.75]]
+  for pair in pairs:
+    for motion in motions:
+      for reverse in [false, true]:
+        _new_board()
+        var a := _particle(pair[0], Vector2.ZERO)
+        var b := _particle(pair[1], Vector2.ZERO)
+        var va: Vector2 = motion[0]
+        var vb: Vector2 = motion[1]
+        var incoming := va * a.mass + vb * b.mass
+        var forward := incoming.normalized()
+        var contact := {"at": Vector2.ZERO, "velocity_a": vb if reverse else va, "velocity_b": va if reverse else vb}
+        _check(sim._muon_reaction(b if reverse else a, a if reverse else b, contact), "Expected charged lepton annihilation.")
+        var products := sim._particles()
+        var context := str(pair) + " " + str(motion)
+        _check_distinct_rays(products, PI / 9.0, context)
+        var survivor_weight := 0.0
+        var photon_count := 0
+        for product in products:
+          if product.flavour == Particle.Flavour.PHOTON:
+            photon_count += 1
+          else:
+            survivor_weight = product.mass * product.standard_speed()
+            if not forward.is_zero_approx():
+              _check(product.direction.normalized().is_equal_approx(forward), context + ": survivor must follow the resultant.")
+        if not forward.is_zero_approx():
+          var outgoing := _momentum(products)
+          _check(absf(outgoing.dot(forward.orthogonal())) < 0.001, context + ": photon pairs must cancel lateral momentum.")
+          var residual := incoming.length() - survivor_weight
+          var maximum := sim._photon_fan_momentum(photon_count >> 1, 1.0)
+          var expected := survivor_weight + clampf(residual, -maximum, maximum)
+          _check(absf(outgoing.dot(forward) - expected) < 0.001, context + ": longitudinal momentum must match within the speed and separation limits.")
+        elif survivor_weight == 0.0:
+          _check(_momentum(products).length() < 0.001, context + ": balanced annihilation must have zero outgoing momentum.")
+        sim.step_simulation(0.2)
+        _check(sim._particles().size() == products.size(), context + ": products should not immediately react with their siblings.")
+
+  for pair in [["tau", "muon"], ["tau", "electron"], ["anti_tau", "anti_muon"], ["anti_tau", "positron"],
+      ["muon", "electron"], ["anti_muon", "positron"]]:
+    for motion in motions:
+      _new_board()
+      var a := _particle(pair[0], Vector2.ZERO)
+      var b := _particle(pair[1], Vector2.ZERO)
+      var va: Vector2 = motion[0]
+      var vb: Vector2 = motion[1]
+      var incoming := va * a.mass + vb * b.mass
+      var forward := (va - vb).normalized() if incoming.is_zero_approx() else incoming.normalized()
+      if forward.is_zero_approx(): forward = Vector2.RIGHT
+      var contact := {"at": Vector2.ZERO, "velocity_a": va, "velocity_b": vb}
+      _check(sim._muon_reaction(a, b, contact), "Expected same-charge lepton scattering.")
+      var products := sim._particles()
+      _check(products.size() == 4, "Same-charge scattering should emit four products.")
+      _check_distinct_rays(products, PI / 4.0, str(pair))
+      _check_neutrino_rays(products, forward, str(pair))
+      var forecast := FORECAST.new(sim, [])
+      sim.step_simulation(0.3)
+      forecast.shadow.step_simulation(0.3)
+      var live := sim._particles()
+      var predicted := forecast.shadow._particles()
+      _check(live.size() == 4 and predicted.size() == 4, "Scattered products should separate in both solvers.")
+      if live.size() == predicted.size():
+        for i in range(live.size()):
+          _check(live[i].motion_position().distance_to(predicted[i].motion_position()) < 0.01,
+            "The forecast must preserve exact reaction exit trajectories.")
+      forecast.dispose()
+
+  for name in ["top_r", "bottom_b"]:
+    for pace in [0.0, 0.5, 1.0]:
+      _new_board()
+      var parent := _particle(name, Vector2.ZERO, Vector2.RIGHT, pace)
+      parent.decay_remaining = 0.0
+      sim._expire_particles()
+      var products := sim._particles()
+      _check(products.size() == 2, "Heavy quark decay must make two products.")
+      _check_distinct_rays(products, PI / 4.0, name)
+      var outgoing := _momentum(products)
+      var maximum := sqrt(5.0 + 4.0 * cos(PI / 4.0))
+      _check(outgoing.is_equal_approx(Vector2.RIGHT * clampf(pace * 3.0, 1.0, maximum)),
+        "Heavy quark decay should use the momentum triangle at standard speeds.")
+
 func _third_generation_and_higgs() -> void:
   var decays := [["tau", ["muon", "neutrino", "neutrino"]],
     ["anti_tau", ["anti_muon", "anti_neutrino", "anti_neutrino"]]]
@@ -1790,6 +1888,7 @@ func _run() -> void:
   _heavy_quark_exchange()
   _heavy_baryon_fusion()
   _decay_neutrino_directions()
+  _reaction_exit_momentum()
   _third_generation_and_higgs()
   _neutrino_reactions()
   _neutrino_momentum()
