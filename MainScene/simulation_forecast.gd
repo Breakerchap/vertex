@@ -37,6 +37,7 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
   source.get_tree().root.add_child(shadow)
   shadow.set_physics_process(false)
   var building_copies := {}
+  var longest_wait := 0.0
   for original in buildings:
     var copy = original.duplicate()
     var kind: String = original.get_meta("kind")
@@ -53,6 +54,8 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
         copy._sequence_template = original._sequence_template.duplicate()
         copy._time_until_next = original._time_until_next
         copy._gluon_cooldown = original._gluon_cooldown
+        if copy._continuous or not copy._pending.is_empty():
+          longest_wait = maxf(longest_wait, copy._time_until_next)
         if copy._continuous or (copy.repeat_sequence and not copy._pending.is_empty()):
           var entries: int = 1 if copy._continuous else copy._sequence_template.size()
           var period: float = entries * SimulationGrid.TICKS_PER_STEP * copy.period
@@ -63,6 +66,9 @@ func _init(source: ParticleSimulation, buildings: Array[Node]) -> void:
       "gate": copy.gate_open = original.gate_open
       "pusher": copy.push_up = original.push_up
       "rail": has_rails = true
+  # Include warm-up before the measurement window even for delayed emitters.
+  # The live timer is already copied and participates in exact cycle detection.
+  forecast_ticks = ceili(minf(MAX_FORECAST_TICKS, float(forecast_ticks) + 2.0 * longest_wait * SimulationGrid.TICKS_PER_STEP))
   var particle_copies := {}
   for original in source._particles():
     var copy := PARTICLES.instantiate(original.flavour, original.isAnti, original.colour)

@@ -305,7 +305,7 @@ func _build_source_dialog() -> void:
   highlighter.add_color_region("#", "", Color("8192a4"), true)
   for word in CATALOG.SCENES.keys() + PARSER.MEDAL_BLOCKS + ["rate_medal", "star", "goal", "inventory", "inventory_piece", "no_build", "magnetic_field", "mirror", "rotation"]:
     highlighter.add_keyword_color(word, Color("7bd9bd"))
-  for word in ["x", "y", "fixed", "period", "rate", "AND", "OR"]:
+  for word in ["x", "y", "fixed", "period", "delay", "rate", "AND", "OR"]:
     highlighter.add_keyword_color(word, Color("b5a6f1"))
   source.syntax_highlighter = highlighter
   source.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -431,13 +431,15 @@ func _add_inventory_piece(kind: String, key := "") -> void:
   particles.setup_for_piece(kind, value)
   row.add_child(particles)
   var configurable := CheckBox.new()
-  configurable.text = "Players can change particles"
+  configurable.text = "Players can change particles and delay" if kind == "emitter" else "Players can change particles"
   configurable.button_pressed = entry.get("configurable", false)
   row.add_child(configurable)
   var fields := {"key": key, "kind": kind, "count": count, "particles": particles, "configurable": configurable}
   if kind == "emitter":
     fields.period = _medal_field(row, "Emission period (ticks)", "e.g. 4")
     fields.period.text = PARSER.format_period(entry.get("period", PARSER.DEFAULT_PERIOD))
+    fields.delay = _medal_field(row, "Initial delay (ticks)", "0")
+    fields.delay.text = PARSER.format_period(entry.get("delay", 0.0))
   row.set_meta("piece", fields)
 
 func _build_file_dialogs() -> void:
@@ -1228,9 +1230,18 @@ func _build_visual_form() -> void:
     period.tooltip_text = "Ticks between particles: 1 = every tick, 2 = every other tick, 0.5 = twice per tick."
     _visual_row("Period (ticks)", period)
     visual_fields.period = period
+    var delay := SpinBox.new()
+    delay.min_value = 0.0
+    delay.max_value = 400.0
+    delay.allow_greater = true
+    delay.step = 0.0
+    delay.value = float(entry.get("delay", 0.0))
+    delay.tooltip_text = "Ticks before the first shot only. Zero fires immediately."
+    _visual_row("Initial delay (ticks)", delay)
+    visual_fields.delay = delay
   if entry.kind in CATALOG.PARTICLE_KINDS:
     var configurable := CheckBox.new()
-    configurable.text = "Players can change particles"
+    configurable.text = "Players can change particles and delay" if entry.kind == "emitter" else "Players can change particles"
     configurable.button_pressed = entry.get("configurable", false)
     visual_form.add_child(configurable)
     visual_fields.configurable = configurable
@@ -1297,6 +1308,8 @@ func _apply_visual_properties() -> void:
     parts.append("[" + ", ".join(entry.particles) + "]")
   if visual_fields.has("period"):
     parts.append("period=%s" % PARSER.format_period(visual_fields.period.value))
+  if visual_fields.has("delay") and visual_fields.delay.value != 0.0:
+    parts.append("delay=%s" % PARSER.format_period(visual_fields.delay.value))
   if visual_fields.has("configurable") and visual_fields.configurable.button_pressed:
     parts.append("configurable=true")
   var fixed := str(entry.fixed).replace("p", "")
@@ -1307,7 +1320,7 @@ func _apply_visual_properties() -> void:
     if visual_fields.fixed_rotation.button_pressed: fixed += flag
   if not fixed.is_empty(): parts.append("fixed=" + fixed)
   for key in entry:
-    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "particles", "accepted", "polarity", "particle_expression", "colour", "counterclockwise", "travel", "track", "open", "rotation", "configurable"]:
+    if key not in ["kind", "x", "y", "facing", "fixed", "rate", "period", "delay", "particles", "accepted", "polarity", "particle_expression", "colour", "counterclockwise", "travel", "track", "open", "rotation", "configurable"]:
       parts.append("%s=%s" % [key, entry[key]])
   var replacement := "%s: {%s}" % [entry.kind, ", ".join(parts)]
   var keep_range := edit_range and destination != end
@@ -1707,6 +1720,7 @@ func _inventory_piece_edits(variants: Dictionary, additional: PackedStringArray)
     var value: String = fields.particles.source_text()
     if not value.is_empty() or fields.kind == "detector": body += ", [%s]" % value
     if fields.has("period"): body += ", period=" + fields.period.text.strip_edges()
+    if fields.has("delay"): body += ", delay=" + fields.delay.text.strip_edges()
     if fields.configurable.button_pressed: body += ", configurable=true"
     var piece := PARSER.parse_inventory_piece(body)
     if piece.has("error"): return piece

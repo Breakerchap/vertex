@@ -691,6 +691,19 @@ static func _parse_period(value: String) -> float:
   if not is_finite(period) or period <= 0.0 or not is_finite(1.0 / period): return -1.0
   return period
 
+## An initial delay may be zero, unlike a repeating emission period.
+static func parse_delay(value: String) -> float:
+  var parts := value.strip_edges().split("/")
+  if parts.is_empty() or parts.size() > 2 or not parts[0].strip_edges().is_valid_float(): return -1.0
+  var delay := float(parts[0])
+  if not is_finite(delay) or delay < 0.0: return -1.0
+  if parts.size() == 2:
+    if not parts[1].strip_edges().is_valid_float(): return -1.0
+    var denominator := float(parts[1])
+    if not is_finite(denominator) or denominator <= 0.0: return -1.0
+    delay /= denominator
+  return delay if is_finite(delay) and delay >= 0.0 else -1.0
+
 static func format_period(period: float) -> String:
   var decimal := String.num(period, 16)
   if float(decimal) == period: return decimal
@@ -831,7 +844,7 @@ static func _parse_building_options(kind: String, body: String, legacy_rates: bo
       continue
     var pair := token.split("=", true, 1)
     var key := pair[0].strip_edges().to_lower()
-    if inventory_piece and not (pair.size() == 2 and (key == "configurable" or (kind == "emitter" and key == "period"))):
+    if inventory_piece and not (pair.size() == 2 and (key == "configurable" or (kind == "emitter" and key in ["period", "delay"]))):
       return {"error": "Invalid inventory preset option: " + token}
     if pair.size() == 2:
       if key in ["kind", "particles", "accepted", "particle_expression"]:
@@ -865,6 +878,13 @@ static func _parse_building_options(kind: String, body: String, legacy_rates: bo
     return {"error": "Gate open must be true or false."}
   if kind == "rail" and entry.get("counterclockwise", "false") not in ["true", "false"]:
     return {"error": "Rail counterclockwise must be true or false."}
+  if entry.has("delay"):
+    if kind != "emitter": return {"error": "Only emitters support an initial delay."}
+    var delay := parse_delay(str(entry.delay))
+    if delay < 0.0: return {"error": "Emitter delay must be a finite non-negative number of ticks."}
+    # Keep old definitions/fingerprints identical when the delay is zero.
+    if delay == 0.0: entry.erase("delay")
+    else: entry.delay = delay
   if kind == "emitter":
     if entry.has("rate") and entry.has("period"):
       return {"error": "Use either period or legacy rate for an emitter, not both."}

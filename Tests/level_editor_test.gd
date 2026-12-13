@@ -665,6 +665,21 @@ func _check_emitter_period(editor) -> void:
   assert(editor.source.text.contains("period=3") and not editor.source.text.contains("rate="))
   assert(editor.game._building_at(Vector2i(1, 1)).period == 3.0)
   assert(editor.parsed.medals.throughput == 4.0)
+  assert(editor.visual_fields.delay.value == 0.0)
+  editor.visual_fields.delay.value = 2.5
+  editor._apply_visual_properties()
+  assert(editor.source.text.contains("delay=2.5"))
+  assert(editor.game._building_at(Vector2i(1, 1)).initial_delay == 2.5)
+  editor.visual_fields.delay.value = 0.0
+  editor._apply_visual_properties()
+  assert(not editor.source.text.contains("delay="))
+  assert(editor.game._building_at(Vector2i(1, 1)).initial_delay == 0.0)
+  var original := "5 x 5; emitter: {x=1,y=1,E,[electron],period=2%s};"
+  assert(PARSER.parse(original % "") == PARSER.parse(original % ",delay=0"))
+  assert(PARSER.parse(original % ",delay=3/2").buildings[0].delay == 1.5)
+  for invalid in ["-1", "1/0", "nan", "inf", "1e999", "abc"]:
+    assert(PARSER.parse(original % (",delay=" + invalid)).has("error"))
+  assert(PARSER.parse("5 x 5; wall: {x=1,y=1,delay=2};").has("error"))
 
 # Exact reported level: both the free electron and the default emitter
 # must travel one tile east and one tile south per simulation grid tick.

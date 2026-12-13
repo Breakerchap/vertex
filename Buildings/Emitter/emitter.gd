@@ -19,6 +19,8 @@ const BOSON = preload("res://Particles/Boson/boson.gd")
 @export var direction: Vector2 = Vector2.RIGHT
 ## Grid ticks between emitted particles. Smaller periods emit faster.
 @export_range(0.004, 400.0, 0.001, "or_greater", "or_less") var period: float = 4.0
+## Grid ticks before the first automatic shot of each run (not each repeat).
+@export_range(0.0, 400.0, 0.001, "or_greater") var initial_delay: float = 0.0
 @export var sequence: Array[EmissionEntry] = []
 @export var repeat_sequence: bool = false
 @export var start_on_ready: bool = true
@@ -67,7 +69,7 @@ func emit_particle(flavour: Particle.Flavour, anti: bool, travel: Vector2, colou
 func spawnParticle() -> Particle:
   return emit_particle(particleFlavour, isAnti, direction)
 
-## Replace any pending sequence. The first entry is emitted on the next simulation update.
+## Replace any pending sequence. The first entry waits for initial_delay.
 func start_sequence() -> void:
   play_sequence(sequence)
 
@@ -75,13 +77,19 @@ func play_sequence(entries: Array[EmissionEntry]) -> void:
   _continuous = false
   _sequence_template = entries.duplicate()
   _pending = entries.duplicate()
-  _time_until_next = 0.0
+  _time_until_next = _starting_delay()
 
 ## Repeatedly emit using the single-particle inspector settings.
 func start_emitting() -> void:
   _pending.clear()
   _continuous = true
-  _time_until_next = 0.0
+  _time_until_next = _starting_delay()
+
+func _starting_delay() -> float:
+  if not is_finite(initial_delay) or initial_delay < 0.0:
+    push_warning("Emitter delay must be finite and non-negative")
+    return 0.0
+  return initial_delay
 
 ## Stop both continuous emission and any pending sequence.
 func stop_sequence() -> void:

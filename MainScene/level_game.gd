@@ -111,6 +111,8 @@ var particle_dialog: AcceptDialog
 var particle_config: VBoxContainer
 var particle_config_picker: PARTICLE_PICKER
 var particle_config_error: Label
+var particle_config_delay_row: HBoxContainer
+var particle_config_delay: LineEdit
 var configuring_building: Node
 var restart_button: Button
 var palette: PanelContainer
@@ -366,7 +368,7 @@ func _create_hud() -> void:
   rotate_button = UI.button(actions, "↷  E", _rotate_selected)
   rotate_button.tooltip_text = "Rotate clockwise"
   remove_button = UI.button(actions, "Remove  " + UI.delete_key_label(), _remove_selected)
-  configure_button = UI.button(actions, "Configure particles…", _open_particle_config)
+  configure_button = UI.button(actions, "Configure…", _open_particle_config)
   particle_dialog = AcceptDialog.new()
   particle_dialog.ok_button_text = "Cancel"
   UI.setup_dialog(particle_dialog, layer, "Configure particles")
@@ -379,6 +381,15 @@ func _create_hud() -> void:
   particle_config = VBoxContainer.new()
   particle_config.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   config_scroll.add_child(particle_config)
+  particle_config_delay_row = HBoxContainer.new()
+  particle_config.add_child(particle_config_delay_row)
+  particle_config_delay_row.add_child(UI.label("Initial delay (ticks)"))
+  particle_config_delay = LineEdit.new()
+  particle_config_delay.placeholder_text = "0"
+  particle_config_delay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  particle_config_delay.tooltip_text = "Wait before the first shot only; zero fires immediately."
+  particle_config_delay_row.add_child(particle_config_delay)
+  particle_config_delay_row.hide()
   particle_config_error = UI.label("")
   particle_config_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   particle_config_error.add_theme_color_override("font_color", UI.ERROR)
@@ -733,6 +744,7 @@ func _place_building(entry: Dictionary, from_inventory: bool, level_index := -1)
   if entry.kind == "emitter":
     building.start_on_ready = false
     building.period = float(entry.get("period", PARSER.DEFAULT_PERIOD))
+    building.initial_delay = float(entry.get("delay", 0.0))
     building.repeat_sequence = true
   if entry.kind == "detector":
     var detector_id := str(entry.get("id", ""))
@@ -1204,6 +1216,10 @@ func _open_particle_config() -> void:
   particle_config_picker = PARTICLE_PICKER.new()
   particle_config_picker.setup_for_piece(entry.kind, PARSER.particle_settings_text(entry))
   particle_config.add_child(particle_config_picker)
+  particle_config.move_child(particle_config_picker, 0)
+  particle_config_delay_row.visible = entry.kind == "emitter"
+  if entry.kind == "emitter":
+    particle_config_delay.text = PARSER.format_period(configuring_building.initial_delay)
   particle_config_error.text = ""
   particle_dialog.title = "Configure " + CATALOG.piece_name(entry.kind).to_lower()
   particle_dialog.popup_centered_clamped(Vector2i(420, 250), 0.88)
@@ -1218,9 +1234,19 @@ func _apply_particle_config() -> void:
   if settings.has("error"):
     particle_config_error.text = settings.error
     return
-  if value != PARSER.particle_settings_text(entry):
+  var delay := float(entry.get("delay", 0.0))
+  if entry.kind == "emitter":
+    delay = PARSER.parse_delay(particle_config_delay.text)
+    if delay < 0.0:
+      particle_config_error.text = "Initial delay must be a finite non-negative number of ticks."
+      return
+  if value != PARSER.particle_settings_text(entry) or delay != float(entry.get("delay", 0.0)):
     _record_undo()
     entry.merge(settings, true)
+    if entry.kind == "emitter":
+      if delay == 0.0: entry.erase("delay")
+      else: entry.delay = delay
+      configuring_building.initial_delay = delay
     configuring_building.set_meta("entry", entry)
     _set_building_particles(configuring_building, entry)
   particle_dialog.hide()
@@ -1596,6 +1622,8 @@ func _snapshot_build() -> Dictionary:
       "emitter":
         entry.facing = CATALOG.DIRECTIONS[building.orientation]
         entry.period = building.period
+        if building.initial_delay == 0.0: entry.erase("delay")
+        else: entry.delay = building.initial_delay
       "reflector", "pusher":
         entry.facing = CATALOG.DIRECTIONS[posmod(building.orientation - 2, CATALOG.DIRECTIONS.size())]
       "magnet":

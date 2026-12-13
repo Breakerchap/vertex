@@ -1424,6 +1424,42 @@ func _solid_overlap_regression() -> void:
   _check(not emitted.is_queued_for_deletion() and _at(emitted, Vector2.RIGHT),
     "The initial outward emission must remain exempt from its own emitter.")
 
+func _emitter_initial_delay() -> void:
+  # The delay happens once, independent of the repeating period, including
+  # fractional grid ticks. A shot at the boundary is processed at the start
+  # of the next internal simulation update, just like ordinary emissions.
+  for delay in [0.0, 0.5, 3.0]:
+    for sequence_mode in [false, true]:
+      _new_board()
+      var emitter := _device("emitter", Vector2.ZERO, {"period": 1.5, "initial_delay": delay, "start_on_ready": false, "repeat_sequence": true}) as ParticleEmitter
+      if sequence_mode:
+        var entry := PARTICLES.emission("electron")
+        emitter.play_sequence([entry, entry])
+      else:
+        emitter.start_emitting()
+      if delay > 0.0:
+        sim.step_simulation(delay * 0.5)
+        _check(sim._particles().is_empty(), "No emission before the initial delay.")
+      var forecast := FORECAST.new(sim, [emitter])
+      _check(is_equal_approx(forecast.emitters[0]._time_until_next, emitter._time_until_next), "Forecast must copy the remaining delay.")
+      if delay > 0.0:
+        sim.step_simulation(delay * 0.5)
+        forecast.shadow.step_simulation(delay * 0.5)
+        _check(sim._particles().is_empty() and forecast.shadow._particles().is_empty(), "No shot during the waiting interval.")
+      sim.step_simulation(SimulationGrid.TICK)
+      forecast.shadow.step_simulation(SimulationGrid.TICK)
+      _check(sim._particles().size() == 1 and forecast.shadow._particles().size() == 1, "First shot must occur once the configured delay elapses.")
+      sim.step_simulation(1.5)
+      forecast.shadow.step_simulation(1.5)
+      _check(sim._particles().size() == 2 and forecast.shadow._particles().size() == 2, "The second shot must wait only the normal period.")
+      sim.step_simulation(1.5)
+      _check(sim._particles().size() == 3, "Repeated sequences must not repeat the initial delay.")
+      forecast.dispose()
+      emitter.stop_sequence()
+      if sequence_mode: emitter.play_sequence(emitter._sequence_template)
+      else: emitter.start_emitting()
+      _check(is_equal_approx(emitter._time_until_next, delay), "Restart must reapply the full initial delay.")
+
 func _emitter_periods() -> void:
   for period in [0.5, 1.0, 2.0, 3.0]:
     _new_board()
@@ -1874,6 +1910,7 @@ func _run() -> void:
   _emitter_footprint()
   _solid_overlap_regression()
   _emitter_periods()
+  _emitter_initial_delay()
   _devices()
   _pusher_contacts()
   _rails_and_forecast()

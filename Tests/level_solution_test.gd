@@ -283,7 +283,7 @@ func _check_particle_inventory() -> void:
   assert(PARSER.parse_inventory_piece("stray_particle, 1, [photon, electron]").has("error"))
   var editor = EDITOR.instantiate()
   add_child(editor)
-  var preset := "inventory_piece: {emitter, 2, [photon, muon], # Authored sequence\n  period=3/2};"
+  var preset := "inventory_piece: {emitter, 2, [photon, muon], # Authored sequence\n  period=3/2, delay=3/2};"
   editor._set_source(editor.NEW_LEVEL + "inventory: {wall=1};\n" + preset + "\n" +
     "inventory_piece: {detector, 1, [photon OR up], configurable=true};\n" +
     "inventory_piece: {stray_particle, 1, [proton]};\n" +
@@ -298,6 +298,7 @@ func _check_particle_inventory() -> void:
   editor._add_inventory_piece("emitter")
   var emitter_fields: Dictionary = editor.inventory_pieces.get_child(3).get_meta("piece")
   emitter_fields.configurable.button_pressed = true
+  emitter_fields.delay.text = "2"
   _choose_particle(emitter_fields.particles, "electron")
   editor._add_inventory_piece("stray_particle")
   var stray_fields: Dictionary = editor.inventory_pieces.get_child(4).get_meta("piece")
@@ -317,7 +318,7 @@ func _check_particle_inventory() -> void:
   game._click_cell(preset_cell, MOUSE_BUTTON_LEFT)
   game._click_cell(preset_cell, MOUSE_BUTTON_RIGHT)
   var preset_emitter: Node = game.selected_building
-  assert(preset_emitter.period == 1.5 and preset_emitter.sequence.size() == 2)
+  assert(preset_emitter.period == 1.5 and preset_emitter.initial_delay == 1.5 and preset_emitter.sequence.size() == 2)
   assert(preset_emitter.get_node("ParticlePreview").particle_names == ["photon", "muon"])
   assert(not game.configure_button.visible)
   assert(game.inventory["emitter:1"] == 1 and game.inventory["emitter:4"] == 1)
@@ -328,12 +329,17 @@ func _check_particle_inventory() -> void:
   assert(game.configure_button.visible and game.selected_building == game._building_at(emitter_cell))
   game.configure_button.pressed.emit()
   _choose_particle(game.particle_config_picker, "photon")
+  game.particle_config_delay.text = "-1"
+  game._apply_particle_config()
+  assert(not game.particle_config_error.text.is_empty())
+  game.particle_config_delay.text = "7/2"
   game._apply_particle_config()
   assert(game.selected_building.get_node("ParticlePreview").particle_names == ["electron", "photon"])
+  assert(game.selected_building.initial_delay == 3.5)
   game.undo_build()
-  assert(game._building_at(emitter_cell).sequence.size() == 1)
+  assert(game._building_at(emitter_cell).sequence.size() == 1 and game._building_at(emitter_cell).initial_delay == 2.0)
   game.redo_build()
-  assert(game._building_at(emitter_cell).sequence.size() == 2)
+  assert(game._building_at(emitter_cell).sequence.size() == 2 and game._building_at(emitter_cell).initial_delay == 3.5)
 
   var detector_cell := Vector2i(3, 3)
   var drop_at: Vector2 = game.get_global_transform_with_canvas() * game._cell_position(detector_cell)
@@ -373,10 +379,14 @@ func _check_particle_inventory() -> void:
   var tampered := solution.duplicate(true)
   tampered.buildings[1].particles = "electron"
   assert(store.restore(tampered).has("error"), "A preset piece's particles must stay locked.")
+  tampered = solution.duplicate(true)
+  tampered.buildings[1].delay = 5
+  assert(store.restore(tampered).has("error"), "A preset piece's delay must stay locked.")
   game.reset_level()
   game._load_solution(restored)
   assert(game._building_at(preset_cell).get_node("ParticlePreview").particle_names == ["photon", "muon"])
   assert(game._building_at(emitter_cell).get_node("ParticlePreview").particle_names == ["electron", "photon"])
+  assert(game._building_at(preset_cell).initial_delay == 1.5 and game._building_at(emitter_cell).initial_delay == 3.5)
   assert(game._building_at(stray_cell).particle_name == "muon")
   assert(game._building_at(detector_cell).accepted == ["muon"])
   game.begin_run()

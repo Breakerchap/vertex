@@ -35,7 +35,9 @@ func capture(snapshot: Dictionary, solution_name: String) -> Dictionary:
       if entry.has("inventory_key"): piece.inventory = entry.inventory_key
     else:
       piece.source = item.level_index
-    if entry.get("configurable", false): piece.particles = PARSER.particle_settings_text(entry)
+    if entry.get("configurable", false):
+      piece.particles = PARSER.particle_settings_text(entry)
+      if entry.kind == "emitter": piece.delay = float(entry.get("delay", 0.0))
     pieces.append(piece)
   return {"format": FORMAT, "version": VERSION, "level": fingerprint, "name": solution_name.strip_edges(), "buildings": pieces}
 
@@ -153,6 +155,14 @@ func restore(data: Dictionary) -> Dictionary:
       var settings := PARSER.parse_particle_settings(entry.kind, piece.particles)
       if settings.has("error"): return settings
       entry.merge(settings, true)
+    if piece.has("delay"):
+      if entry.kind != "emitter" or not entry.get("configurable", false):
+        return {"error": "The solution changes a locked emitter delay."}
+      var delay: Variant = piece.delay
+      if not (delay is int or delay is float) or not is_finite(float(delay)) or float(delay) < 0.0:
+        return {"error": "The solution contains an invalid emitter delay."}
+      if float(delay) == 0.0: entry.erase("delay")
+      else: entry.delay = float(delay)
     var fixed: String = entry.get("fixed", "")
     var moved := source < 0 or cell != Vector2i(int(entry.x), int(entry.y))
     var changed: bool = setting != _setting(entry)
