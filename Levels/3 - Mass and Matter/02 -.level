@@ -1,10 +1,10 @@
-title: 4 - ;
-order: 4
+title: 02 - ;
+order: 2
 7 x 6;
 
 throughput_medal: {period=1.0};
 cost_medal: {30};
-star_medal: {any: period=1.0; no_buildings: glass};
+star_medal: {any: period=1.0; cost: 110; no_buildings: glass};
 
 emitter: {x=1, y=0, N, [muon], period=4.0, fixed=pr};
 emitter: {x=5, y=0, N, [positron], period=2.0, fixed=pr};

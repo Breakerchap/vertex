@@ -1,0 +1,24 @@
+title: 01 - ;
+order: 1;
+9 x 7;
+
+throughput_medal: {period=1.0};
+cost_medal: {15};
+star_medal: {any: period=1.0; cost: 200};
+
+detector: {x=5, y=6, [photon], fixed=p}
+emitter: {x=8, y=3, W, [anti_muon], period=4.0, fixed=pr}
+emitter: {x=0, y=3, E, [muon], period=4.0, fixed=pr}
+
+
+
+
+
+
+
+
+
+
+
+
+inventory: {reflector=16, magnet=16, pusher=16};
