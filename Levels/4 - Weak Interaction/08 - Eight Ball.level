@@ -1,4 +1,5 @@
 title: 08 - Eight Ball;
+order: 8;
 15 x 9;
 
 clear: {any: count=10};
