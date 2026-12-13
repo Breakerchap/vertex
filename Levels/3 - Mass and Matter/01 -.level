@@ -4,7 +4,7 @@ order: 1;
 
 throughput_medal: {period=1.0};
 cost_medal: {15};
-star_medal: {any: period=1.0; cost: 200};
+star_medal: {any: period=1.0; cost: 125};
 
 detector: {x=5, y=6, [photon], fixed=p}
 emitter: {x=8, y=3, W, [anti_muon], period=4.0, fixed=pr}
