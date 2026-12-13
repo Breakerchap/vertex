@@ -3,7 +3,7 @@ extends "res://Particles/particle_simulation.gd"
 const PARSER = preload("res://Levels/level_parser.gd")
 const UI = preload("res://MainScene/workspace_theme.gd")
 const ENTRY = preload("res://Buildings/Emitter/particle_emission.gd")
-const TILE = preload("res://tile.png")
+const BOARD_FLOOR = preload("res://MainScene/board_floor.gd")
 const FORECAST = preload("res://MainScene/simulation_forecast.gd")
 const PREVIEW = preload("res://Buildings/particle_preview.gd")
 const OVERLAY = preload("res://MainScene/placement_overlay.gd")
@@ -51,6 +51,8 @@ var board_uses_touch := false
 var editor_preview := false
 var editor_playtest := false
 var level_override: Dictionary = {}
+var visual_level_path := ""
+var board_floor: BOARD_FLOOR
 var external_palette: PanelContainer
 var editor_tool_panel: Control
 var diagnostic_overlay
@@ -122,6 +124,10 @@ func _ready() -> void:
   RenderingServer.set_default_clear_color(UI.BACKGROUND)
   $SimulationControls/Panel.theme = UI.theme()
   _add_camera_controls()
+  board_floor = BOARD_FLOOR.new()
+  board_floor.name = "BoardFloor"
+  board_floor.show_behind_parent = true
+  add_child(board_floor)
   if editor_preview:
     _add_diagnostic_overlay()
     get_viewport().size_changed.connect(_fit_camera)
@@ -161,9 +167,6 @@ func _draw() -> void:
   if level.is_empty() or level.has("error"):
     return
   _refresh_rail_sprites()
-  for x in range(level.width):
-    for y in range(level.height):
-      draw_texture_rect(TILE, Rect2(Vector2(x, y) * CELL - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL), false)
   if editor_preview and level.has("pinball"): _draw_physics_preview()
   for area in level.get("no_build_areas", []):
     var rect := _area_rect(area)
@@ -670,6 +673,7 @@ func _add_output_meter(parent: Container, key: String, target: String, period: f
     "caption": caption, "requirement": "≤%s ticks" % OUTPUT_METER.format_period(period)})
 
 func _load_initial_board() -> void:
+  board_floor.configure(level, visual_level_path if editor_preview or editor_playtest else Global.selected_level)
   running = false
   cancel_pending_steps()
   simulating = false

@@ -626,6 +626,7 @@ func _source_changed() -> void:
   _index_blocks()
   game.show()
   game.level = parsed
+  game.visual_level_path = path
   game._load_initial_board()
   game._fit_camera()
   _update_level_status()
@@ -2100,12 +2101,14 @@ func _start_playtest() -> void:
     var scene := load("res://MainScene/pinball_game.tscn") as PackedScene
     test_game = scene.instantiate()
     test_game.level_override = parsed.duplicate(true)
+    test_game.visual_level_path = path
     test_game.editor_playtest = true
     add_child(test_game)
     test_game.exit_playtest_requested.connect(_end_playtest)
     return
   test_game = GAME.instantiate()
   test_game.level_override = parsed.duplicate(true)
+  test_game.visual_level_path = path
   test_game.editor_playtest = true
   add_child(test_game)
   test_game.get_node("Camera2D").make_current()
