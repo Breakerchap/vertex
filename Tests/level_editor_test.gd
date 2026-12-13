@@ -156,7 +156,7 @@ func _ready() -> void:
   editor.file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
   editor._file_selected(target)
   assert(editor.source.text == saved)
-  assert(editor._is_bundled_level(ProjectSettings.globalize_path("res://Levels/Electromagnetism/01 - First Contact.level")))
+  assert(editor._is_bundled_level(ProjectSettings.globalize_path("res://Levels/1 - Electromagnetism/01 - First Contact.level")))
   editor._open_source()
   editor._set_source("title: Photon / Electron;\n5 x 5; goal: {photon: 1, 2, 3};")
   history_key.keycode = KEY_S

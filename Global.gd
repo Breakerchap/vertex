@@ -5,6 +5,7 @@ var selected_level: String = ""
 const PROGRESS_FILE := "user://level_progress.cfg"
 const CUSTOM_LEVELS := "user://levels"
 const LEVEL_CATALOG = preload("res://Levels/level_catalog.gd")
+const LEVEL_SAVE_PATHS = preload("res://Levels/level_save_paths.gd")
 const LEGACY_LEVELS := {
   "res://Levels/Chromadynamics": ["Proton.level"],
   "res://Levels/Electromagnetism": [
@@ -89,15 +90,18 @@ func migrate_level_file(path: String) -> bool:
     return false
   return true
 
-func level_progress(level_path: String) -> Dictionary:
+func level_progress(level_path: String, progress_file: String = PROGRESS_FILE) -> Dictionary:
   var progress := ConfigFile.new()
-  progress.load(PROGRESS_FILE)
+  progress.load(progress_file)
   return _stored_progress(progress, level_path)
 
-func record_level_progress(level_path: String, medals: Array[String]) -> void:
+func record_level_progress(level_path: String, medals: Array[String], progress_file: String = PROGRESS_FILE) -> void:
   if level_path.is_empty(): return
   var progress := ConfigFile.new()
-  progress.load(PROGRESS_FILE)
+  var load_error := progress.load(progress_file)
+  if load_error != OK and load_error != ERR_FILE_NOT_FOUND:
+    push_warning("Could not read level progress; refusing to overwrite it: " + error_string(load_error))
+    return
   var previous := _stored_progress(progress, level_path)
   var earned: Array = previous.medals
   var count := earned.size()
@@ -105,16 +109,28 @@ func record_level_progress(level_path: String, medals: Array[String]) -> void:
     if medal not in earned: earned.append(medal)
   if previous.completed and count == earned.size(): return
   progress.set_value("levels", level_path, {"completed": true, "medals": earned})
-  var error := progress.save(PROGRESS_FILE)
+  var error := progress.save(progress_file)
   if error != OK: push_warning("Could not save level progress: " + error_string(error))
 
 func _stored_progress(progress: ConfigFile, level_path: String) -> Dictionary:
+  var merged := _progress_at_path(progress, level_path)
+  var legacy_path := LEVEL_SAVE_PATHS.legacy_path(level_path)
+  if legacy_path.is_empty(): return merged
+  var legacy := _progress_at_path(progress, legacy_path)
+  merged.completed = bool(merged.get("completed", false)) or bool(legacy.get("completed", false))
+  for medal in legacy.medals:
+    if medal not in merged.medals: merged.medals.append(medal)
+  return merged
+
+func _progress_at_path(progress: ConfigFile, level_path: String) -> Dictionary:
   var file := level_path.get_file()
   if not progress.has_section_key("levels", level_path) and not progress.has_section_key("stars", level_path):
     if file in LEGACY_LEVELS.get(level_path.get_base_dir(), []):
       level_path = LEVEL_CATALOG.ROOT.path_join(file)
   if progress.has_section_key("levels", level_path):
     var stored: Dictionary = progress.get_value("levels", level_path)
+    # Normalising a legacy medal must not mutate the dictionary held by ConfigFile.
+    stored = stored.duplicate(true)
     var medals: Array[String] = []
     for medal in stored.get("medals", []):
       var name := "throughput" if medal == "rate" else str(medal)
