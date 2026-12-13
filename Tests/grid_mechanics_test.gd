@@ -1449,6 +1449,111 @@ func _neutrino_detectors() -> void:
       "%s should bypass rejecting detectors and be consumed by an accepting detector in live and forecast runs." % name)
     forecast.dispose()
 
+func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int, bottoms: int, context: String) -> void:
+  var baryon_names := ["delta_minus", "neutron", "proton", "delta_plus"]
+  var expected: Array[String] = [baryon_names[ups]]
+  for i in range(tops): expected.append("positron")
+  for i in range(bottoms): expected.append("electron")
+  expected.sort()
+  var names: Array[String] = []
+  var leptons: Array[Particle] = []
+  for product in board._particles():
+    names.append(product.level_particle_name())
+    if product.flavour == Particle.Flavour.ELECTRON:
+      leptons.append(product)
+      _check(is_equal_approx(product.speed, 1.0), context + ": emitted leptons must travel at their standard speed.")
+    else:
+      _check(product.level_particle_name() == baryon_names[ups] and product.constituents.size() == 3,
+        context + ": the baryon must have three light constituents.")
+      var colours: Array[int] = []
+      var up_count := 0
+      for quark in product.constituents:
+        _check(quark.x in [Particle.Flavour.UP, Particle.Flavour.DOWN], context + ": no heavy constituent may remain.")
+        if quark.x == Particle.Flavour.UP: up_count += 1
+        colours.append(quark.y)
+      colours.sort()
+      _check(colours == [1, 2, 3] and up_count == ups and product.decay_remaining < 0.0,
+        context + ": baryon must be stable with the original three colours and correct flavour count.")
+      _check(is_equal_approx(product.speed, 0.5) or is_zero_approx(product.speed), context + ": baryon must retain the normal fusion speed.")
+  names.sort()
+  _check(names == expected, context + ": wrong fusion products: " + str(names))
+  for i in range(leptons.size()):
+    for j in range(i + 1, leptons.size()):
+      _check(not leptons[i].direction.normalized().is_equal_approx(leptons[j].direction.normalized()),
+        context + ": emitted leptons must separate along distinct rays.")
+
+func _heavy_baryon_fusion() -> void:
+  # Exercise every ordered heavy/light flavour combination across RGB.
+  # Starting in contact isolates simultaneous-fusion priority from timing.
+  var flavours := ["up", "down", "top", "bottom"]
+  for red in flavours:
+    for green in flavours:
+      for blue in flavours:
+        var trio := [red, green, blue]
+        var tops := trio.count("top")
+        var bottoms := trio.count("bottom")
+        if tops + bottoms == 0: continue
+        _new_board()
+        _particle(red + "_r", Vector2.ZERO, Vector2.RIGHT)
+        _particle(green + "_g", Vector2.ZERO, Vector2.LEFT)
+        _particle(blue + "_b", Vector2.ZERO, Vector2.UP)
+        sim.step_simulation(0.1)
+        _check_heavy_fusion_products(sim, trio.count("up") + tops, tops, bottoms, str(trio))
+
+  # Arrange a real timed triple contact around a stationary green quark:
+  # both outer particles arrive at its hitbox at the same instant.
+  for reverse in [false, true]:
+    _new_board()
+    var middle := _particle("up_g", Vector2.ZERO, Vector2.ZERO, 0.0)
+    var top: Particle
+    var down: Particle
+    if reverse:
+      down = _particle("down_b", Vector2.ZERO, Vector2.LEFT)
+      top = _particle("top_r", Vector2.ZERO, Vector2.RIGHT)
+    else:
+      top = _particle("top_r", Vector2.ZERO, Vector2.RIGHT)
+      down = _particle("down_b", Vector2.ZERO, Vector2.LEFT)
+    for outer in [top, down]:
+      outer.free_flight = true
+      outer.global_position = -outer.direction.normalized() * (outer.world_collision_radius() + middle.world_collision_radius() + CELL * 0.4)
+      outer.flight_cell = SimulationGrid.center(outer.global_position)
+      outer.update_motion_offset()
+    var forecast := FORECAST.new(sim, [])
+    sim.step_simulation(0.5)
+    forecast.shadow.step_simulation(0.5)
+    _check_heavy_fusion_products(sim, 2, 1, 0, "Timed three-colour fusion")
+    _check_heavy_fusion_products(forecast.shadow, 2, 1, 0, "Forecast timed three-colour fusion")
+    forecast.dispose()
+
+  # An existing pion may supply any two colours, so only the missing
+  # colour can complete the baryon. Test all pion charges and heavy types.
+  var pion_names := ["pion_minus", "pion_zero", "pion_plus"]
+  for ups in range(3):
+    for heavy in ["top", "bottom"]:
+      _new_board()
+      _particle(pion_names[ups], Vector2.LEFT)
+      _particle(heavy + "_b", Vector2.RIGHT, Vector2.LEFT)
+      sim.step_simulation()
+      _check_heavy_fusion_products(sim, ups + int(heavy == "top"), int(heavy == "top"), int(heavy == "bottom"),
+        pion_names[ups] + " + " + heavy)
+
+  _new_board()
+  _particle("top_r", Vector2.ZERO, Vector2.RIGHT)
+  _particle("up_g", Vector2.ZERO, Vector2.LEFT)
+  _particle("down_r", Vector2.ZERO, Vector2.UP)
+  sim.step_simulation(0.1)
+  _check(sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON and p.mass < 4.0),
+    "A duplicate colour must not form a baryon or release a heavy-quark lepton.")
+
+  _new_board()
+  _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+  _particle("top_r", Vector2.ZERO, Vector2.RIGHT)
+  _particle("up_g", Vector2.ZERO, Vector2.LEFT)
+  _particle("down_b", Vector2.ZERO, Vector2.UP)
+  sim.step_simulation(0.1)
+  _check(sim._particles().size() == 4 and sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON),
+    "Higgs fields must suppress heavy-quark baryon fusion.")
+
 func _heavy_quark_exchange() -> void:
   var reactions := [["top", "down", "bottom", "up"],
     ["bottom", "up", "top", "down"], ["top", "bottom", "bottom", "top"],
@@ -1683,6 +1788,7 @@ func _run() -> void:
   _elastic_bounce()
   _muons_and_mass_speeds()
   _heavy_quark_exchange()
+  _heavy_baryon_fusion()
   _decay_neutrino_directions()
   _third_generation_and_higgs()
   _neutrino_reactions()

@@ -1183,24 +1183,29 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       redirected[a] = contact.time
       redirected[b] = contact.time
       continue
-    if _quark_exchange(a, b, contact, redirected):
-      redirected[a] = contact.time
-      redirected[b] = contact.time
-      continue
-    if _can_bind(a, b):
+    # A three-colour baryon contact takes priority over a two-quark
+    # exchange, regardless of which of its pairs was processed first.
+    if _can_bind(a, b) or _distinct_matter_quarks(a, b):
       var participants: Array[Particle] = [a, b]
       var momentum := _combined_momentum(a, b, contact)
-      if not pulled and a.is_quark() and b.is_quark():
+      if not pulled and _distinct_matter_quarks(a, b) and paths.has(a) and paths.has(b):
         for c in particles:
           if c == a or c == b or not paths.has(c) or c.is_queued_for_deletion() or redirected.has(c): continue
-          if not c.is_quark() or not _can_bind(a, c) or not _can_bind(b, c): continue
+          if not _distinct_matter_quarks(a, c) or not _distinct_matter_quarks(b, c): continue
           var leg := _touching_leg(c, paths[c], a, paths[a], b, paths[b], contact.time)
           if not leg.is_empty() and not _in_higgs_field(_position_on_leg(leg, contact.time)):
             participants.append(c)
             momentum += _momentum_mass(c) * _leg_velocity(leg)
             break
-      _bind_quarks(participants, contact.at, momentum)
-      for participant in participants: redirected[participant] = contact.time
+      # Heavy quarks can complete a baryon, but never create a pion by
+      # themselves. Without a third colour, keep the existing pair rules.
+      if participants.size() == 3 or _can_bind(a, b):
+        _bind_quarks(participants, contact.at, momentum, _reaction_axis(contact))
+        for participant in participants: redirected[participant] = contact.time
+        continue
+    if _quark_exchange(a, b, contact, redirected):
+      redirected[a] = contact.time
+      redirected[b] = contact.time
       continue
     if a.mass == b.mass:
       _bounce(a, b, contact)
@@ -1267,12 +1272,22 @@ func _exchange_quark_product(original: Particle, at: Vector2, velocity: Vector2,
   if is_instance_valid(released): product.released_holder = released
   return product
 
+func _distinct_matter_quarks(a: Particle, b: Particle) -> bool:
+  return a.is_quark() and b.is_quark() and not a.isAnti and not b.isAnti \
+    and a.colour in QUARK_COLOURS and b.colour in QUARK_COLOURS and a.colour != b.colour
+
 func _can_bind(a: Particle, b: Particle) -> bool:
   if b.is_quark() and a.is_pion(): return _can_bind(b, a)
-  if not a.is_light_quark() or a.isAnti: return false
+  if not a.is_quark() or a.isAnti or a.colour not in QUARK_COLOURS: return false
   if b.is_pion():
-    return not b.constituents.any(func(quark: Vector2i) -> bool: return quark.y == a.colour)
-  return b.is_light_quark() and not b.isAnti and a.colour != b.colour
+    # An existing pion already represents two light quarks. A heavy quark
+    # may supply the missing colour and decay as part of baryon formation.
+    if b.isAnti or b.constituents.size() != 2: return false
+    var first := b.constituents[0].y
+    var second := b.constituents[1].y
+    return first in QUARK_COLOURS and second in QUARK_COLOURS \
+      and first != second and a.colour != first and a.colour != second
+  return a.is_light_quark() and b.is_light_quark() and _distinct_matter_quarks(a, b)
 
 func _circles_overlap(a: Particle, b: Particle) -> bool:
   var radius := a.world_collision_radius() + b.world_collision_radius()
@@ -1487,14 +1502,28 @@ func _reflect_from_z_contact(particle: Particle, at: Vector2, velocity: Vector2,
   # Only an actual reflection can send it back toward its last blocker.
   if stationary or approaching: particle.source_building = null
 
-func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2) -> void:
+func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2, axis := Vector2.RIGHT) -> void:
   var constituents: Array[Vector2i] = []
+  var decay_charges: Dictionary = {}
+  var released: Node2D
   for particle in participants:
     if particle.is_pion():
       constituents.append_array(particle.constituents)
     else:
-      constituents.append(Vector2i(particle.flavour, particle.colour))
-    if is_instance_valid(particle.held_by): at = particle.global_position
+      var flavour := particle.flavour
+      # A heavy quark becomes its light counterpart as it binds, ejecting
+      # one charged lepton. The baryon stores only stable light constituents.
+      match flavour:
+        Particle.Flavour.TOP:
+          flavour = Particle.Flavour.UP
+          decay_charges[particle.colour] = true
+        Particle.Flavour.BOTTOM:
+          flavour = Particle.Flavour.DOWN
+          decay_charges[particle.colour] = false
+      constituents.append(Vector2i(flavour, particle.colour))
+    if is_instance_valid(particle.held_by):
+      at = particle.global_position
+      released = particle.held_by
     _release_holder(particle)
     particle.queue_free()
   var ups := 0
@@ -1506,7 +1535,24 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2)
   result.constituents = constituents
   # Momentum determines direction, not ordinary travel speed. A perfectly
   # balanced fusion is an explicit exception and can remain at rest.
-  _launch_product(result, _safe_reaction_centre(at), momentum.normalized() * result.standard_speed())
+  var centre := _safe_reaction_centre(at)
+  _launch_product(result, centre, momentum.normalized() * result.standard_speed())
+  if not decay_charges.is_empty():
+    # Give the emitted leptons distinct rays perpendicular to the baryon
+    # (the third travels backwards). Use the collision axis if balanced.
+    var forward := momentum.normalized() if not momentum.is_zero_approx() else axis.normalized()
+    if forward.is_zero_approx(): forward = Vector2.RIGHT
+    var directions: Array[Vector2] = [forward.orthogonal(), -forward.orthogonal(), -forward]
+    var products: Array[Particle] = [result]
+    # Colour order fixes the ray assignment independently of contact order.
+    for colour in QUARK_COLOURS:
+      if not decay_charges.has(colour): continue
+      var lepton := PARTICLES.instantiate(Particle.Flavour.ELECTRON, decay_charges[colour])
+      _launch_product(lepton, centre, directions[products.size() - 1] * lepton.standard_speed())
+      for previous in products: _keep_separating(lepton, previous)
+      products.append(lepton)
+    if is_instance_valid(released):
+      for product in products: product.released_holder = released
   particle_event.emit("fusion", result.global_position)
 
 func _split_pion(pion: Particle, photon: Particle, at: Vector2, momentum: Vector2, axis: Vector2) -> void:
