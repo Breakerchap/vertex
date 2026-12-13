@@ -1511,10 +1511,75 @@ func _heavy_quark_exchange() -> void:
   _check(not top.is_queued_for_deletion() and not down.is_queued_for_deletion() and _at(top, Vector2.ZERO) and _at(down, Vector2.ZERO)
     and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark exchange and pause decay.")
 
+func _check_neutrino_rays(products: Array[Particle], forward: Vector2, context: String) -> void:
+  var rays: Array[Particle] = []
+  for product in products:
+    if product.flavour == Particle.Flavour.NEUTRINO: rays.append(product)
+  _check(rays.size() == 2, context + ": expected two neutrino rays.")
+  if rays.size() != 2: return
+  var first := rays[0].direction.normalized()
+  var second := rays[1].direction.normalized()
+  _check(first.is_equal_approx(-second) and absf(first.dot(forward.normalized())) < 0.00001
+    and absf(second.dot(forward.normalized())) < 0.00001
+    and is_equal_approx(rays[0].speed, 1.5) and is_equal_approx(rays[1].speed, 1.5),
+    context + ": neutrinos must travel at light speed in opposite, exactly perpendicular directions.")
+
+func _decay_neutrino_directions() -> void:
+  for name in ["tau", "anti_tau"]:
+    for heading in [Vector2.RIGHT, Vector2.UP, Vector2.ONE.normalized(), Vector2(3, -2).normalized(), Vector2.ZERO]:
+      _new_board()
+      var parent := _particle(name, Vector2.ZERO)
+      parent.free_flight = true
+      parent.direction = heading
+      if heading.is_zero_approx(): parent.speed = 0.0
+      parent.decay_remaining = 0.0
+      _check(sim._expire_particles(), "The tau should decay immediately at zero remaining lifetime.")
+      var products := sim._particles()
+      var forward: Vector2 = Vector2.RIGHT if heading.is_zero_approx() else heading
+      _check_neutrino_rays(products, forward, name)
+      var muon_count := 0
+      var rays: Array[Particle] = []
+      for product in products:
+        if product.flavour == Particle.Flavour.NEUTRINO:
+          _check(product.isAnti == (name == "anti_tau"), "Both decay neutrinos must match the tau's antiparticle status.")
+          rays.append(product)
+        elif product.flavour == Particle.Flavour.MUON:
+          muon_count += 1
+          _check(product.isAnti == (name == "anti_tau") and product.direction.normalized().is_equal_approx(forward)
+            and is_equal_approx(product.speed, 1.0), "The muon must retain the tau's heading and antiparticle status.")
+      _check(muon_count == 1 and products.size() == 3, "Tau decay should produce one muon and two neutrinos.")
+      var starts: Array[Vector2] = []
+      var directions: Array[Vector2] = []
+      for ray in rays:
+        starts.append(ray.motion_position())
+        directions.append(ray.direction.normalized())
+      sim.step_simulation(0.2)
+      for i in range(rays.size()):
+        _check(not rays[i].is_queued_for_deletion() and rays[i].motion_position().distance_to(starts[i] + directions[i] * CELL * 0.3) < 0.01,
+          "The emitted neutrinos should maintain their perpendicular trajectories after launch.")
+
+  # Same-charge lepton collisions use the same group launcher. Check non-grid
+  # incoming momentum as well as the zero-momentum fallback collision axis.
+  for pair in [["muon", "electron"], ["anti_tau", "anti_muon"]]:
+    for zero_momentum in [false, true]:
+      _new_board()
+      var a := _particle(pair[0], Vector2.ZERO)
+      var b := _particle(pair[1], Vector2.ZERO)
+      var velocity_a := Vector2(0.6, 0.4)
+      var velocity_b := -velocity_a * a.mass / b.mass if zero_momentum else Vector2(-0.3, 0.7)
+      var contact := {"at": Vector2.ZERO, "velocity_a": velocity_a, "velocity_b": velocity_b}
+      var momentum := sim._combined_momentum(a, b, contact)
+      var forward := (velocity_a - velocity_b).normalized() if momentum.is_zero_approx() else momentum.normalized()
+      _check(sim._muon_reaction(a, b, contact), "Expected a same-charge lepton reaction.")
+      _check_neutrino_rays(sim._particles(), forward, pair[0] + " + " + pair[1])
+
 func _third_generation_and_higgs() -> void:
-  for spec in [["tau", ["anti_neutrino", "muon", "neutrino"]],
-      ["anti_tau", ["anti_muon", "anti_neutrino", "neutrino"]],
-      ["top_g", ["bottom_g", "w_plus"]], ["bottom_b", ["up_b", "w_minus"]]]:
+  var decays := [["tau", ["muon", "neutrino", "neutrino"]],
+    ["anti_tau", ["anti_muon", "anti_neutrino", "anti_neutrino"]]]
+  for colour in ["r", "g", "b"]:
+    decays.append(["top_" + colour, ["positron", "up_" + colour]])
+    decays.append(["bottom_" + colour, ["down_" + colour, "electron"]])
+  for spec in decays:
     _new_board()
     var unstable := _particle(spec[0], Vector2.ZERO)
     sim.step_simulation(4.9)
@@ -1528,7 +1593,13 @@ func _third_generation_and_higgs() -> void:
     for product in forecast.shadow._particles(): predicted.append(product.level_particle_name())
     names.sort()
     predicted.sort()
-    _check(names == spec[1] and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts.")
+    _check(names == spec[1] and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts: " + spec[0])
+    for product in sim._particles():
+      _check(is_equal_approx(product.speed, product.standard_speed()) and not product.direction.is_zero_approx(),
+        "Decay products must launch at their standard speeds.")
+    if spec[0] in ["tau", "anti_tau"]:
+      _check_neutrino_rays(sim._particles(), Vector2.RIGHT, spec[0] + " decay")
+      _check_neutrino_rays(forecast.shadow._particles(), Vector2.RIGHT, spec[0] + " forecast decay")
     forecast.dispose()
 
   _new_board()
@@ -1612,6 +1683,7 @@ func _run() -> void:
   _elastic_bounce()
   _muons_and_mass_speeds()
   _heavy_quark_exchange()
+  _decay_neutrino_directions()
   _third_generation_and_higgs()
   _neutrino_reactions()
   _neutrino_momentum()

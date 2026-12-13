@@ -14,10 +14,12 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 
 | Decaying particle | Products |
 |---|---|
-| Tau | Muon + neutrino + antineutrino |
-| Antitau | Antimuon + neutrino + antineutrino |
-| Top | Bottom of the same colour + W+ |
-| Bottom | Up of the same colour + W- |
+| Tau | Muon + 2 neutrinos |
+| Antitau | Antimuon + 2 antineutrinos |
+| Top | Up of the same colour + positron |
+| Bottom | Down of the same colour + electron |
+
+Tau decay sends the muon forward and the two neutrinos in opposite directions exactly perpendicular to the parent heading. Both neutrinos have zero forward velocity component and travel at 1.5 tiles per tick. A stationary parent uses the same deterministic east/west reference axis as other group reactions.
 
 ### Mass hierarchy
 
@@ -47,7 +49,7 @@ The pion entries apply to ordinary matter only. For the three exchange reactions
 
 ### Charged leptons
 
-For opposite-charge charged leptons of generations a and b, annihilate the smaller stack into 2 × min(a,b) photons; retain a lepton of generation |a-b| and the heavier lepton's charge if the difference is nonzero. Electron–positron products retain the existing perpendicular-ray rule. For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two neutrinos. Equal-charge electrons pass; equal-charge muons and taus bounce.
+For opposite-charge charged leptons of generations a and b, annihilate the smaller stack into 2 × min(a,b) photons; retain a lepton of generation |a-b| and the heavier lepton's charge if the difference is nonzero. Electron–positron products retain the existing perpendicular-ray rule. For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two neutrinos in opposite directions perpendicular to the combined incoming momentum (relative collision axis when momentum is zero). Equal-charge electrons pass; equal-charge muons and taus bounce.
 
 ### Neutrino conversions
 

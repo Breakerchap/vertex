@@ -473,14 +473,14 @@ func _expire_particles() -> bool:
     match particle.flavour:
       Particle.Flavour.TAU:
         products = [PARTICLES.instantiate(Particle.Flavour.MUON, particle.isAnti),
-          PARTICLES.instantiate(Particle.Flavour.NEUTRINO),
-          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, true)]
+          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti),
+          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti)]
       Particle.Flavour.TOP:
-        products = [PARTICLES.instantiate(Particle.Flavour.BOTTOM, particle.isAnti, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.W_MINUS if particle.isAnti else Particle.Flavour.W_PLUS)]
-      Particle.Flavour.BOTTOM:
         products = [PARTICLES.instantiate(Particle.Flavour.UP, particle.isAnti, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.W_PLUS if particle.isAnti else Particle.Flavour.W_MINUS)]
+          PARTICLES.instantiate(Particle.Flavour.ELECTRON, not particle.isAnti)]
+      Particle.Flavour.BOTTOM:
+        products = [PARTICLES.instantiate(Particle.Flavour.DOWN, particle.isAnti, particle.colour),
+          PARTICLES.instantiate(Particle.Flavour.ELECTRON, particle.isAnti)]
       _:
         particle.decay_remaining = -1.0
         continue
@@ -1742,11 +1742,21 @@ func _launch_group(products: Array[Particle], at: Vector2, momentum: Vector2, ax
   # A product can only come to rest if the two momentum magnitudes match.
   if is_equal_approx(spread, shared.length()): spread *= 1.1
   if axis.is_zero_approx(): axis = Vector2.RIGHT
+  var forward := axis.normalized() if momentum.is_zero_approx() else momentum.normalized()
+  var transverse := forward.orthogonal()
+  var neutrino_index := 0
   var centre := _safe_reaction_centre(at)
   for i in range(products.size()):
     var product := products[i]
     var outward := axis.rotated(TAU * i / products.size()) * spread
-    _launch_product(product, centre, (shared + outward).normalized() * product.standard_speed())
+    var heading := (shared + outward).normalized()
+    if product.flavour == Particle.Flavour.NEUTRINO:
+      # A neutrino carries no share of the incoming momentum in Vertex.
+      # Emit each pair in exactly opposite perpendicular directions, including
+      # off-grid headings. Do not add the shared forward velocity.
+      heading = transverse if neutrino_index % 2 == 0 else -transverse
+      neutrino_index += 1
+    _launch_product(product, centre, heading * product.standard_speed())
     for previous in range(i): _keep_separating(product, products[previous])
 
 # Keep intentional grid-aligned reaction output where safe, but do not
