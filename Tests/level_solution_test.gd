@@ -40,6 +40,7 @@ no_build: {x=4,y=4};
 
 func _ready() -> void:
   _check_build_69_save_compatibility()
+  _check_c2_compatible_import()
   Global.selected_level = "user://solution-test.level"
   var game = GAME.instantiate()
   game.level_override = PARSER.parse(FIXTURE)
@@ -105,7 +106,12 @@ func _ready() -> void:
   var shipped := SOLUTION.read(export_path)
   assert(not shipped.has("_local_filename") and not shipped.has("_local_directory"))
   assert(shipped.name == "Magnet route" and SOLUTION.new("user://renamed.level", game.level).restore(shipped).cost == 20)
-  assert(SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("5 x 5", "6 x 5"))).restore(shipped).has("error"))
+  var expanded := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("5 x 5", "6 x 5")))
+  assert(expanded.restore(shipped).cost == 20)
+  var reduced_inventory := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("filter=1", "filter=0")))
+  assert(reduced_inventory.restore(shipped).has("error"))
+  var reordered := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("magnet: {x=1,y=1,polarity=-};\nwall: {x=2,y=3};", "wall: {x=2,y=3};\nmagnet: {x=1,y=1,polarity=-};")))
+  assert(reordered.restore(shipped).cost == 20)
   dialog._choose_file(FileDialog.FILE_MODE_OPEN_FILE)
   dialog.file_dialog.hide()
   dialog.file_dialog.file_selected.emit(export_path)
@@ -245,16 +251,16 @@ func _check_build_69_save_compatibility() -> void:
   assert(SOLUTION.write(missing_file, missing) == OK)
 
   var saved := new_store.saved_entries()
-  assert(saved.size() == 1 and saved[0].name == "Build 69 route")
+  assert(saved.size() == 2 and saved[0].name == "Changed level" and saved[1].name == "Build 69 route")
   assert(saved[0]["_local_directory"] == old_store.directory)
   assert(not new_store.restore(saved[0]).has("error"))
   assert(not FileAccess.file_exists(new_file), "Reading old solutions must not copy or overwrite files.")
   assert(SOLUTION.write(new_file, new_solution) == OK)
   var current_bytes := FileAccess.get_file_as_string(new_file)
   saved = new_store.saved_entries()
-  assert(saved.size() == 2 and saved[0].name == "Build 70 route" and saved[1].name == "Build 69 route")
-  assert(saved[0]["_local_filename"] == saved[1]["_local_filename"])
-  assert(not new_store.saved_solutions()[1].has("_local_directory"))
+  assert(saved.size() == 3 and saved[0].name == "Changed level" and saved[1].name == "Build 70 route" and saved[2].name == "Build 69 route")
+  assert(saved[1]["_local_filename"] == saved[2]["_local_filename"])
+  assert(not new_store.saved_solutions()[2].has("_local_directory"))
   assert(custom_store.saved_solutions().is_empty())
   assert(FileAccess.get_file_as_string(old_file) == original_bytes)
   assert(FileAccess.get_file_as_string(new_file) == current_bytes)
@@ -266,7 +272,7 @@ func _check_build_69_save_compatibility() -> void:
   assert(DirAccess.get_files_at(new_store.directory).size() == 2)
   assert(DirAccess.get_files_at(old_store.directory).size() == 3)
   assert(new_store.delete_saved(filename, custom_store.directory) == ERR_INVALID_PARAMETER)
-  assert(new_store.delete_saved(filename, saved[1]["_local_directory"]) == OK)
+  assert(new_store.delete_saved(filename, saved[2]["_local_directory"]) == OK)
   assert(not FileAccess.file_exists(old_file) and FileAccess.get_file_as_string(new_file) == current_bytes)
   assert(FileAccess.get_file_as_string(stale_file) == stale_bytes)
   for directory in [old_store.directory, new_store.directory]:
@@ -413,3 +419,42 @@ func _choose_particle(control, name: String) -> void:
       picker.item_selected.emit(index)
       return
   assert(false, "Missing particle option " + name)
+
+func _check_c2_compatible_import() -> void:
+  var path := "res://Levels/2 - Chromadynamics/C2 - The Whole Spectrum.level"
+  var data := PARSER.parse(FileAccess.get_file_as_string(path))
+  assert(not data.has("error"), str(data))
+  var store := SOLUTION.new(path, data)
+  var pieces: Array[Dictionary] = []
+  var xs := [1, 3, 5, 7, 9, 11, 13, 15, 17, 1, 5, 8, 10, 13, 17]
+  for i in range(xs.size()):
+    pieces.append({"source": i, "x": xs[i], "y": 0 if i < 9 else 4, "setting": "" if i < 9 else "N"})
+  for row in [
+    ["pusher", "E", 8, 8], ["pusher", "W", 10, 8], ["reflector", "S", 9, 9],
+    ["pusher", "W", 5, 8], ["pusher", "W", 4, 8], ["filter", "blue", 3, 9],
+    ["magnet", "-", 0, 3], ["pusher", "E", 13, 8], ["pusher", "E", 14, 8],
+    ["filter", "blue", 15, 9], ["filter", "green", 18, 8], ["pusher", "E", 17, 7],
+    ["magnet", "-", 18, 3], ["magnet", "+", 14, 2], ["magnet", "+", 13, 3],
+    ["magnet", "+", 7, 3], ["pusher", "W", 7, 10], ["magnet", "-", 6, 11],
+    ["pusher", "W", 1, 7], ["magnet", "+", 2, 0], ["pusher", "E", 11, 10],
+    ["magnet", "-", 16, 10], ["pusher", "S", 16, 11], ["magnet", "-", 12, 11],
+    ["pusher", "E", 16, 0], ["pusher", "N", 4, 11], ["magnet", "-", 1, 12],
+    ["magnet", "+", 5, 9], ["magnet", "-", 8, 9], ["pusher", "SE", 1, 11],
+    ["magnet", "-", 0, 10], ["magnet", "+", 3, 13], ["magnet", "-", 3, 10],
+    ["reflector", "N", 0, 9]]:
+    pieces.append({"kind": row[0], "setting": row[1], "x": row[2], "y": row[3]})
+  var solution := {"format": "vertex-solution", "version": 1, "level": "152b2b3ff65d9e3c54082a5a3e243fb051f8c136a6127cd2e70af086a3645776", "name": "COOKING TRUST", "buildings": pieces}
+  var restored := store.restore(solution)
+  assert(not restored.has("error"), str(restored))
+  assert(restored.entries.size() == pieces.size())
+  var invalid := solution.duplicate(true)
+  invalid.buildings.back().kind = "rail"
+  invalid.buildings.back().setting = "cw"
+  assert(store.restore(invalid).has("error"))
+  invalid = solution.duplicate(true)
+  invalid.buildings.back().x = 19
+  assert(store.restore(invalid).has("error"))
+  invalid = solution.duplicate(true)
+  invalid.buildings.back().x = 1
+  invalid.buildings.back().y = 0
+  assert(store.restore(invalid).has("error"))
