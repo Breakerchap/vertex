@@ -33,8 +33,12 @@ func capture(snapshot: Dictionary, solution_name: String) -> Dictionary:
     if item.inventory_piece:
       piece.kind = entry.kind
       if entry.has("inventory_key"): piece.inventory = entry.inventory_key
+      var inventory_key: String = entry.get("inventory_key", entry.kind)
+      if level.get("inventory_variants", {}).has(inventory_key):
+        piece.inventory_definition = _inventory_definition(inventory_key)
     else:
       piece.source = item.level_index
+      piece.source_origin = _source_origin(level.buildings[item.level_index])
     if entry.get("configurable", false):
       piece.particles = PARSER.particle_settings_text(entry)
       if entry.kind == "emitter": piece.delay = float(entry.get("delay", 0.0))
@@ -86,7 +90,7 @@ func _saved_solutions(include_filename: bool) -> Array[Dictionary]:
     var filename: String = item.filename
     var data := read(source_directory.path_join(filename))
     if data.has("error"): continue
-    if source_directory != directory and data.get("level") != fingerprint: continue
+    if source_directory != directory and restore(data).has("error"): continue
     if include_filename:
       data["_local_filename"] = filename
       data["_local_directory"] = source_directory
@@ -114,9 +118,14 @@ static func read(path: String) -> Dictionary:
     return {"error": "The solution file is incomplete."}
   return data
 
+# A fingerprint mismatch triggers compatibility checks, not an automatic
+# rejection. Every piece must still satisfy the current level's rules.
 func restore(data: Dictionary) -> Dictionary:
-  if not data.get("level") is String or data.level != fingerprint:
-    return {"error": "This solution belongs to a different level or level version."}
+  if not data.get("level") is String or data.level.is_empty():
+    return {"error": "This solution is missing its level fingerprint."}
+  if not data.get("buildings") is Array:
+    return {"error": "The solution file is incomplete."}
+  var changed_version: bool = data.level != fingerprint
   var inventory: Dictionary = level.inventory.duplicate()
   var entries: Array[Dictionary] = []
   var occupied := {}
@@ -132,11 +141,27 @@ func restore(data: Dictionary) -> Dictionary:
     var source := -1
     var entry: Dictionary
     if piece.has("source"):
-      if not _index_in_range(piece.source, level.buildings.size()) or sources.has(int(piece.source)):
+      if not _index_in_range(piece.source, 2147483647):
         return {"error": "The solution contains an invalid starting piece."}
       source = int(piece.source)
-      sources[source] = true
+      if changed_version and piece.has("source_origin"):
+        # A declaration can be reordered. Only remap when its original
+        # position and kind identify a unique current starting piece.
+        var matches: Array[int] = []
+        for i in range(level.buildings.size()):
+          if _matches_source_origin(piece.source_origin, level.buildings[i]):
+            matches.append(i)
+        if matches.size() != 1:
+          return {"error": "A starting piece no longer matches its original declaration."}
+        source = matches[0]
+      if not _index_in_range(source, level.buildings.size()) or sources.has(source):
+        return {"error": "The solution contains an invalid starting piece."}
       entry = level.buildings[source].duplicate(true)
+      if changed_version and not piece.has("source_origin") and cell != Vector2i(int(entry.x), int(entry.y)):
+        # Legacy v1 exports contain only a source index and final coordinates.
+        # A displaced piece cannot safely identify its original declaration.
+        return {"error": "An older solution references a moved or changed starting piece whose origin cannot be verified."}
+      sources[source] = true
     else:
       var kind: Variant = piece.get("kind")
       var key: Variant = piece.get("inventory", kind)
@@ -145,6 +170,9 @@ func restore(data: Dictionary) -> Dictionary:
       entry = level.get("inventory_variants", {}).get(key, {}).duplicate(true)
       if entry.get("kind", key) != kind:
         return {"error": "The solution uses a piece that is unavailable in this level."}
+      if changed_version and (not entry.is_empty() or piece.has("inventory_definition")):
+        if entry.is_empty() or piece.get("inventory_definition", "") != _inventory_definition(key):
+          return {"error": "An inventory preset no longer matches its original definition."}
       if entry.is_empty(): entry = {"kind": kind, "facing": CATALOG.default_facing(kind)}
       if key != kind: entry.inventory_key = key
       inventory[key] -= 1
@@ -185,6 +213,20 @@ func restore(data: Dictionary) -> Dictionary:
   if sources.size() != level.buildings.size():
     return {"error": "The solution is missing a starting piece."}
   return {"entries": entries, "inventory": inventory, "cost": cost}
+
+# Optional v1 metadata for new saves; older files remain readable.
+# Original coordinates identify the declaration even after a player moves it.
+static func _source_origin(entry: Dictionary) -> Dictionary:
+  var origin := {"kind": entry.kind, "x": entry.x, "y": entry.y}
+  if entry.kind == "edge_wall": origin.facing = entry.facing
+  return origin
+
+static func _matches_source_origin(origin: Variant, entry: Dictionary) -> bool:
+  if not origin is Dictionary: return false
+  return origin.get("kind") == entry.kind and origin.get("x") == entry.x and origin.get("y") == entry.y and (entry.kind != "edge_wall" or origin.get("facing") == entry.facing)
+
+func _inventory_definition(key: String) -> String:
+  return JSON.stringify(level.get("inventory_variants", {}).get(key, {}), "", true, true).sha256_text()
 
 static func _index_in_range(value: Variant, limit: int) -> bool:
   return (value is int or value is float) and value >= 0 and value < limit and value == floor(value)
