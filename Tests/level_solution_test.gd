@@ -108,7 +108,7 @@ func _ready() -> void:
   assert(shipped.name == "Magnet route" and SOLUTION.new("user://renamed.level", game.level).restore(shipped).cost == 20)
   var expanded := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("5 x 5", "6 x 5")))
   assert(expanded.restore(shipped).cost == 20)
-  var reduced_inventory := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("filter=1", "filter=0")))
+  var reduced_inventory := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("filter=1,edge_wall=1", "edge_wall=1")))
   assert(reduced_inventory.restore(shipped).has("error"))
   var reordered := SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("magnet: {x=1,y=1,polarity=-};\nwall: {x=2,y=3};", "wall: {x=2,y=3};\nmagnet: {x=1,y=1,polarity=-};")))
   assert(reordered.restore(shipped).cost == 20)
