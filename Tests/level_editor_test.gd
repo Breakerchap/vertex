@@ -6,6 +6,8 @@ const LEVEL_CATALOG = preload("res://Levels/level_catalog.gd")
 const CATALOG = preload("res://Buildings/building_catalog.gd")
 const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const UI = preload("res://MainScene/workspace_theme.gd")
+const BOARD_FLOOR = preload("res://MainScene/board_floor.gd")
+const PINBALL_BOARD = preload("res://MainScene/pinball_board.gd")
 
 func _ready() -> void:
   get_window().size = Vector2i(1280, 720)
@@ -18,6 +20,7 @@ func _ready() -> void:
   var panel_rect: Rect2 = editor.editor_panel.get_global_rect()
   assert(panel_rect.position.x >= 0 and panel_rect.position.y >= 0)
   assert(panel_rect.end.x <= viewport_size.x and panel_rect.end.y <= viewport_size.y)
+  _check_board_floor(editor)
   _check_level_gravity(editor)
   await _check_adaptive_layout(editor)
   await _check_touch_scrolling()
@@ -156,7 +159,7 @@ func _ready() -> void:
   editor.file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
   editor._file_selected(target)
   assert(editor.source.text == saved)
-  assert(editor._is_bundled_level(ProjectSettings.globalize_path("res://Levels/Electromagnetism/01 - First Contact.level")))
+  assert(editor._is_bundled_level(ProjectSettings.globalize_path("res://Levels/1 - Electromagnetism/01 - First Contact.level")))
   editor._open_source()
   editor._set_source("title: Photon / Electron;\n5 x 5; goal: {photon: 1, 2, 3};")
   history_key.keycode = KEY_S
@@ -705,3 +708,37 @@ func _check_gravity_run(game: ParticleSimulation, enabled: bool) -> void:
   for i in range(2):
     assert(particles[i].motion_position().distance_to(expected[i] * SimulationGrid.CELL) < 0.01,
       "Expected %s, got %s" % [expected[i], particles[i].motion_position() / SimulationGrid.CELL])
+
+func _check_board_floor(editor) -> void:
+  var floor_layer: BOARD_FLOOR = editor.game.board_floor
+  assert(floor_layer.show_behind_parent)
+  assert(floor_layer.board_size == Vector2i(editor.parsed.width, editor.parsed.height))
+  assert(floor_layer.material is ShaderMaterial)
+  var first_seed := floor_layer.floor_seed
+  editor._reset_preview()
+  assert(floor_layer.floor_seed == first_seed)
+  assert(floor_layer.chapter_tint == Vector3.ONE)
+
+  var data := {"width": 17, "height": 12, "title": "Example"}
+  var path := "res://Levels/3 - Mass and Matter/01 - Example.level"
+  var seed := BOARD_FLOOR.seed_for_level(data, path)
+  assert(seed == BOARD_FLOOR.seed_for_level({"width": 20, "height": 12, "title": "Edited"}, path))
+  assert(seed != BOARD_FLOOR.seed_for_level(data, "res://Levels/3 - Mass and Matter/02 - Example.level"))
+  assert(seed == BOARD_FLOOR.seed_for_level(data, ProjectSettings.globalize_path(path)))
+  assert(BOARD_FLOOR.seed_for_level(data, "user://levels/Example.level") == BOARD_FLOOR.seed_for_level(data, "user://other/Example.level"))
+  var tints: Array[Vector3] = []
+  for i in range(1, 9):
+    var chapter_path := "res://Levels/%d - Test/Example.level" % i
+    var tint := BOARD_FLOOR.tint_for_path(chapter_path)
+    assert(tint not in tints, "Each bundled chapter should have its own floor palette.")
+    tints.append(tint)
+  assert(BOARD_FLOOR.tint_for_path("user://levels/3 - Mass and Matter/Example.level") == Vector3.ONE)
+  assert(BOARD_FLOOR.tint_for_path("res://Levels/Uncompleted/Example.level") == Vector3.ONE)
+
+  var pinball := PINBALL_BOARD.new()
+  pinball.configure_floor(data, path)
+  assert(pinball.board_floor.board_size == Vector2i(17, 12))
+  assert(pinball.board_floor.floor_seed == seed)
+  assert(pinball.board_floor.chapter_tint == BOARD_FLOOR.tint_for_path(path))
+  assert(pinball.board_floor.material != floor_layer.material)
+  pinball.free()

@@ -9,6 +9,7 @@ const MEDALS = preload("res://MainScene/medal_display.gd")
 const BOARD = preload("res://MainScene/pinball_board.gd")
 
 var level_override: Dictionary = {}
+var visual_level_path := ""
 var editor_playtest := false
 var level: Dictionary
 var table := TABLE.new()
@@ -61,8 +62,7 @@ func _make_board() -> void:
   board_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
   add_child(board_viewport)
   board_world = BOARD.new()
-  board_world.width = level.width
-  board_world.height = level.height
+  board_world.configure_floor(level, visual_level_path if editor_playtest else Global.selected_level)
   board_viewport.add_child(board_world)
   var camera := Camera2D.new()
   camera.position = Vector2(level.width - 1, level.height - 1) * SimulationGrid.CELL * 0.5

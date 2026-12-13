@@ -15,6 +15,7 @@ var export_button: Button
 var delete_button: Button
 var delete_dialog: ConfirmationDialog
 var pending_delete := ""
+var pending_delete_directory := ""
 var file_dialog: FileDialog
 var saves: Array[Dictionary] = []
 var export_data: Dictionary
@@ -93,13 +94,15 @@ func _confirm_delete() -> void:
   if not list.is_anything_selected(): return
   var index := list.get_selected_items()[0]
   pending_delete = saves[index]["_local_filename"]
+  pending_delete_directory = saves[index]["_local_directory"]
   delete_dialog.dialog_text = "Permanently delete %s?" % list.get_item_text(index)
   delete_dialog.popup_centered()
 
 func _delete_saved() -> void:
   if pending_delete.is_empty(): return
-  var error := store.delete_saved(pending_delete)
+  var error := store.delete_saved(pending_delete, pending_delete_directory)
   pending_delete = ""
+  pending_delete_directory = ""
   _refresh_list()
   status.text = "Solution deleted." if error == OK else "Could not delete solution (%s)." % error_string(error)
 
@@ -134,6 +137,7 @@ func _choose_file(mode: FileDialog.FileMode) -> void:
     var index := list.get_selected_items()[0]
     export_data = saves[index].duplicate(true)
     export_data.erase("_local_filename")
+    export_data.erase("_local_directory")
     file_dialog.current_file = list.get_item_text(index).left(80).validate_filename() + SOLUTIONS.EXTENSION
   else:
     file_dialog.current_file = ""

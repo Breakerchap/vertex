@@ -2,6 +2,7 @@ extends RefCounted
 
 const CATALOG = preload("res://Buildings/building_catalog.gd")
 const PARSER = preload("res://Levels/level_parser.gd")
+const LEVEL_SAVE_PATHS = preload("res://Levels/level_save_paths.gd")
 const ROOT := "user://solutions"
 const FORMAT := "vertex-solution"
 const VERSION := 1
@@ -10,10 +11,14 @@ const EXTENSION := ".solution"
 var level: Dictionary
 var fingerprint: String
 var directory: String
+var legacy_directory: String
 
-func _init(level_path: String, data: Dictionary) -> void:
+func _init(level_path: String, data: Dictionary, storage_root: String = ROOT) -> void:
   level = data
-  directory = ROOT.path_join(level_path.sha256_text())
+  directory = storage_root.path_join(level_path.sha256_text())
+  var legacy_path := LEVEL_SAVE_PATHS.legacy_path(level_path)
+  if not legacy_path.is_empty():
+    legacy_directory = storage_root.path_join(legacy_path.sha256_text())
   var definition := level.duplicate()
   definition.erase("title")
   definition.erase("legacy_rates")
@@ -48,26 +53,42 @@ func save(data: Dictionary) -> Error:
 func saved_solutions() -> Array[Dictionary]:
   return _saved_solutions(false)
 
-# Local filenames are UI metadata, never included in exported solution data.
+# Local filenames and source directories are UI metadata, never exported.
 func saved_entries() -> Array[Dictionary]:
   return _saved_solutions(true)
 
-func delete_saved(filename: String) -> Error:
+func delete_saved(filename: String, source_directory: String = "") -> Error:
   if filename.is_empty() or filename != filename.get_file() or not filename.ends_with(EXTENSION):
     return ERR_INVALID_PARAMETER
-  return DirAccess.remove_absolute(directory.path_join(filename))
+  if source_directory.is_empty(): source_directory = directory
+  if source_directory != directory and source_directory != legacy_directory:
+    return ERR_INVALID_PARAMETER
+  return DirAccess.remove_absolute(source_directory.path_join(filename))
 
 func _saved_solutions(include_filename: bool) -> Array[Dictionary]:
   var saves: Array[Dictionary] = []
-  if not DirAccess.dir_exists_absolute(directory): return saves
-  var filenames := DirAccess.get_files_at(directory)
-  filenames.reverse()
-  for filename in filenames:
-    if not filename.ends_with(EXTENSION): continue
-    var data := read(directory.path_join(filename))
-    if not data.has("error"):
-      if include_filename: data["_local_filename"] = filename
-      saves.append(data)
+  var files: Array[Dictionary] = []
+  # Keep both sets of files in place. New saves still go to the current directory.
+  for source_directory in [directory, legacy_directory]:
+    if source_directory.is_empty() or not DirAccess.dir_exists_absolute(source_directory): continue
+    for filename in DirAccess.get_files_at(source_directory):
+      if filename.ends_with(EXTENSION):
+        files.append({"filename": filename, "directory": source_directory})
+  # Filenames start with a timestamp. Prefer the current directory on a tie,
+  # but preserve both entries even when their filenames are identical.
+  files.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+    if a.filename != b.filename: return a.filename > b.filename
+    return a.directory == directory and b.directory != directory)
+  for item in files:
+    var source_directory: String = item.directory
+    var filename: String = item.filename
+    var data := read(source_directory.path_join(filename))
+    if data.has("error"): continue
+    if source_directory != directory and data.get("level") != fingerprint: continue
+    if include_filename:
+      data["_local_filename"] = filename
+      data["_local_directory"] = source_directory
+    saves.append(data)
   return saves
 
 static func write(path: String, data: Dictionary) -> Error:

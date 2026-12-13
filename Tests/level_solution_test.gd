@@ -4,6 +4,26 @@ const GAME = preload("res://MainScene/level_game.tscn")
 const EDITOR = preload("res://MainScene/level_editor.tscn")
 const PARSER = preload("res://Levels/level_parser.gd")
 const SOLUTION = preload("res://Levels/level_solution.gd")
+const SAVE_PATHS = preload("res://Levels/level_save_paths.gd")
+
+const BUILD_69_PATH := "res://Levels/Electromagnetism/01 - First Contact.level"
+const BUILD_70_PATH := "res://Levels/1 - Electromagnetism/01 - First Contact.level"
+# Source as shipped in build-69, not read from the current level.
+const BUILD_69_FIRST_CONTACT := """title: 01 - First Contact;
+order: 1
+9 x 6;
+
+throughput_medal: {period=4};
+cost_medal: {0};
+star_medal: {hit_stars: true};
+star: {x=2, y=2};
+star: {x=4, y=3};
+
+emitter: {x=1, y=2, E, [electron], period=4, fixed=pr}
+emitter: {x=7, y=2, W, [positron], period=4, fixed=pr}
+wall: {x=5, y=2}
+detector: {x=4, y=4, [photon], fixed=p}
+"""
 
 const FIXTURE := """5 x 5;
 throughput_medal: {any@d1: period=4; any@d2: period=4};
@@ -19,6 +39,7 @@ no_build: {x=4,y=4};
 """
 
 func _ready() -> void:
+  _check_build_69_save_compatibility()
   Global.selected_level = "user://solution-test.level"
   var game = GAME.instantiate()
   game.level_override = PARSER.parse(FIXTURE)
@@ -82,7 +103,7 @@ func _ready() -> void:
   assert(FileAccess.file_exists(export_path))
   await get_tree().process_frame
   var shipped := SOLUTION.read(export_path)
-  assert(not shipped.has("_local_filename"))
+  assert(not shipped.has("_local_filename") and not shipped.has("_local_directory"))
   assert(shipped.name == "Magnet route" and SOLUTION.new("user://renamed.level", game.level).restore(shipped).cost == 20)
   assert(SOLUTION.new(Global.selected_level, PARSER.parse(FIXTURE.replace("5 x 5", "6 x 5"))).restore(shipped).has("error"))
   dialog._choose_file(FileDialog.FILE_MODE_OPEN_FILE)
@@ -136,6 +157,125 @@ func _ready() -> void:
   await _check_particle_inventory()
   print("Level solution checks passed")
   get_tree().quit()
+
+func _check_build_69_save_compatibility() -> void:
+  assert(SAVE_PATHS.BUILD_69_PATHS.size() == 44)
+  assert(SAVE_PATHS.legacy_path(BUILD_70_PATH) == BUILD_69_PATH)
+  assert(SAVE_PATHS.legacy_path("res://Levels/3 - Mass and Matter/02 -.level") == "res://Levels/Mass and Matter/4 -.level")
+  assert(SAVE_PATHS.legacy_path("res://Levels/3 - Mass and Matter/09 - Gated Community.level") == "res://Levels/Mass and Matter/Gated Community.level")
+  assert(SAVE_PATHS.legacy_path("res://Levels/3 - Mass and Matter/01 -.level").is_empty())
+  for path in SAVE_PATHS.BUILD_69_PATHS:
+    assert(FileAccess.file_exists(path), "Missing renamed bundled level: " + path)
+
+  var root := "user://build-69-save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+  assert(DirAccess.make_dir_recursive_absolute(root) == OK)
+  var progress_path := root.path_join("level_progress.cfg")
+  var custom_path := "user://levels/1 - Electromagnetism/01 - First Contact.level"
+  var progress := ConfigFile.new()
+  var old_progress := {"completed": true, "medals": ["rate", "cost"]}
+  progress.set_value("levels", BUILD_69_PATH, old_progress)
+  progress.set_value("levels", custom_path, {"completed": false, "medals": []})
+  assert(progress.save(progress_path) == OK)
+  var before := FileAccess.get_file_as_string(progress_path)
+  var recovered := Global.level_progress(BUILD_70_PATH, progress_path)
+  assert(recovered.completed and recovered.medals == ["throughput", "cost"])
+  assert(not Global.level_progress(custom_path, progress_path).completed)
+  assert(Global.level_progress(custom_path, progress_path).medals.is_empty())
+  assert(FileAccess.get_file_as_string(progress_path) == before, "Reading old progress must not rewrite it.")
+
+  progress.set_value("levels", BUILD_70_PATH, {"completed": false, "medals": ["star", "cost"]})
+  assert(progress.save(progress_path) == OK)
+  before = FileAccess.get_file_as_string(progress_path)
+  recovered = Global.level_progress(BUILD_70_PATH, progress_path)
+  assert(recovered.completed and recovered.medals.size() == 3)
+  assert("throughput" in recovered.medals and "cost" in recovered.medals and "star" in recovered.medals)
+  Global.record_level_progress(BUILD_70_PATH, ["star"], progress_path)
+  assert(FileAccess.get_file_as_string(progress_path) == before, "Already-earned medals must not rewrite progress.")
+
+  # Earning a new medal writes the union only to the current key, without
+  # mutating the old dictionary (including its historical rate medal spelling).
+  progress.set_value("levels", BUILD_70_PATH, {"completed": false, "medals": []})
+  assert(progress.save(progress_path) == OK)
+  Global.record_level_progress(BUILD_70_PATH, ["star"], progress_path)
+  assert(progress.load(progress_path) == OK)
+  assert(progress.get_value("levels", BUILD_69_PATH) == old_progress)
+  assert(progress.get_value("levels", custom_path) == {"completed": false, "medals": []})
+  assert(progress.get_value("levels", BUILD_70_PATH).completed)
+  assert(progress.get_value("levels", BUILD_70_PATH).medals == ["throughput", "cost", "star"])
+  var stars_only := ConfigFile.new()
+  stars_only.set_value("stars", BUILD_69_PATH, 1)
+  assert(Global._stored_progress(stars_only, BUILD_70_PATH).completed)
+  var older_root := ConfigFile.new()
+  older_root.set_value("levels", "res://Levels/01 - First Contact.level", old_progress)
+  assert(Global._stored_progress(older_root, BUILD_70_PATH).medals == ["throughput", "cost"])
+
+  var old_level := PARSER.parse(BUILD_69_FIRST_CONTACT)
+  var new_level := PARSER.parse(FileAccess.get_file_as_string(BUILD_70_PATH))
+  assert(not old_level.has("error") and not new_level.has("error"))
+  var old_store := SOLUTION.new(BUILD_69_PATH, old_level, root)
+  var new_store := SOLUTION.new(BUILD_70_PATH, new_level, root)
+  var custom_store := SOLUTION.new(custom_path, new_level, root)
+  assert(old_store.fingerprint == new_store.fingerprint)
+  assert(old_store.directory != new_store.directory and new_store.legacy_directory == old_store.directory)
+  assert(custom_store.legacy_directory.is_empty() and custom_store.saved_solutions().is_empty())
+  var entries: Array[Dictionary] = []
+  for i in range(old_level.buildings.size()):
+    var entry: Dictionary = old_level.buildings[i].duplicate(true)
+    if entry.kind == "wall": entry.y = 3
+    entries.append({"entry": entry, "inventory_piece": false, "level_index": i})
+  var old_solution := old_store.capture({"entries": entries}, "Build 69 route")
+  var new_solution := new_store.capture({"entries": entries}, "Build 70 route")
+  assert(not old_store.restore(old_solution).has("error"))
+  assert(DirAccess.make_dir_recursive_absolute(old_store.directory) == OK)
+  assert(DirAccess.make_dir_recursive_absolute(new_store.directory) == OK)
+  var filename := "0000000000000001-shared.solution"
+  var old_file := old_store.directory.path_join(filename)
+  var new_file := new_store.directory.path_join(filename)
+  assert(SOLUTION.write(old_file, old_solution) == OK)
+  var original_bytes := FileAccess.get_file_as_string(old_file)
+  var stale := old_solution.duplicate(true)
+  stale.name = "Changed level"
+  stale.level = SOLUTION.new(BUILD_69_PATH, PARSER.parse(BUILD_69_FIRST_CONTACT.replace("9 x 6", "10 x 6")), root).fingerprint
+  var stale_file := old_store.directory.path_join("stale.solution")
+  assert(SOLUTION.write(stale_file, stale) == OK)
+  var stale_bytes := FileAccess.get_file_as_string(stale_file)
+  var missing := old_solution.duplicate(true)
+  missing.erase("level")
+  var missing_file := old_store.directory.path_join("missing.solution")
+  assert(SOLUTION.write(missing_file, missing) == OK)
+
+  var saved := new_store.saved_entries()
+  assert(saved.size() == 1 and saved[0].name == "Build 69 route")
+  assert(saved[0]["_local_directory"] == old_store.directory)
+  assert(not new_store.restore(saved[0]).has("error"))
+  assert(not FileAccess.file_exists(new_file), "Reading old solutions must not copy or overwrite files.")
+  assert(SOLUTION.write(new_file, new_solution) == OK)
+  var current_bytes := FileAccess.get_file_as_string(new_file)
+  saved = new_store.saved_entries()
+  assert(saved.size() == 2 and saved[0].name == "Build 70 route" and saved[1].name == "Build 69 route")
+  assert(saved[0]["_local_filename"] == saved[1]["_local_filename"])
+  assert(not new_store.saved_solutions()[1].has("_local_directory"))
+  assert(custom_store.saved_solutions().is_empty())
+  assert(FileAccess.get_file_as_string(old_file) == original_bytes)
+  assert(FileAccess.get_file_as_string(new_file) == current_bytes)
+  assert(FileAccess.get_file_as_string(stale_file) == stale_bytes and FileAccess.file_exists(missing_file))
+
+  # New saves use the build-70 path, and an explicit delete targets the chosen
+  # source directory, never the other file with an identical name.
+  assert(new_store.save(new_solution) == OK)
+  assert(DirAccess.get_files_at(new_store.directory).size() == 2)
+  assert(DirAccess.get_files_at(old_store.directory).size() == 3)
+  assert(new_store.delete_saved(filename, custom_store.directory) == ERR_INVALID_PARAMETER)
+  assert(new_store.delete_saved(filename, saved[1]["_local_directory"]) == OK)
+  assert(not FileAccess.file_exists(old_file) and FileAccess.get_file_as_string(new_file) == current_bytes)
+  assert(FileAccess.get_file_as_string(stale_file) == stale_bytes)
+  for directory in [old_store.directory, new_store.directory]:
+    for local_file in DirAccess.get_files_at(directory):
+      DirAccess.remove_absolute(directory.path_join(local_file))
+    DirAccess.remove_absolute(directory)
+  DirAccess.remove_absolute(progress_path)
+  DirAccess.remove_absolute(root)
+  print("Build 69 to 70 save compatibility checks passed")
 
 func _check_particle_inventory() -> void:
   assert(PARSER.parse_inventory_piece("emitter, 0, [photon]").has("error"))
