@@ -41,6 +41,3 @@ magnet: {x=8, y=2, +, fixed=pc}
 magnet: {x=8, y=1, +, fixed=pc}
 wall: {x=8, y=0, fixed=p};
 wall: {x=8, y=6, fixed=p};
-magnet: {x=6, y=2, -, fixed=pc}
-pusher: {x=6, y=3, E, fixed=pr}
-pusher: {x=5, y=3, S, fixed=pr}
