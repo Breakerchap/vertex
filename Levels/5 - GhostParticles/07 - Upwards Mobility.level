@@ -6,7 +6,7 @@ throughput_medal: {period=6.0};
 cost_medal: {95};
 star_medal: {any: period=6.0; hit_stars: true};
 
-emitter: {x=8, y=0, W, [neutrino], period=2.0, fixed=pr}
+emitter: {x=8, y=0, W, [alpha_neutrino], period=2.0, fixed=pr}
 
 
 

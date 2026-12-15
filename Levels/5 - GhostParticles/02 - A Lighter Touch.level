@@ -6,7 +6,7 @@ throughput_medal: {period=2};
 cost_medal: {40};
 star_medal: {any: period=2.0; cost: 80};
 
-emitter: {x=8, y=2, W, [anti_neutrino], period=2.0, fixed=pr};
+emitter: {x=8, y=2, W, [beta_neutrino], period=2.0, fixed=pr};
 emitter: {x=8, y=3, NW, [muon], period=4.0, fixed=pr};
 emitter: {x=0, y=3, NE, [anti_muon], period=4.0, fixed=pr};
 

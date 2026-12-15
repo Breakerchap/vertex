@@ -1,8 +1,8 @@
 class_name Particle
 extends Node2D
 
-enum ColourCharge { NONE, RED, GREEN, BLUE, ANTIRED, ANTIGREEN, ANTIBLUE }
-enum Flavour { UP, DOWN, ELECTRON, PHOTON, PION_PLUS, PION_MINUS, PION_ZERO, PROTON, NEUTRON, DELTA_MINUS, DELTA_PLUS, MUON, NEUTRINO, GLUON = 14, Z_BOSON = 15, W_PLUS = 16, W_MINUS = 17, TAU = 18, TOP = 19, BOTTOM = 20, HIGGS = 21 }
+enum ColourCharge { NONE, RED, GREEN, BLUE }
+enum Flavour { UP, DOWN, ELECTRON, PHOTON, PION_PLUS, PION_MINUS, PION_ZERO, PROTON, NEUTRON, DELTA_MINUS, DELTA_PLUS, MUON, NEUTRINO, DELTA_NEUTRINO = 13, GLUON = 14, Z_BOSON = 15, W_PLUS = 16, W_MINUS = 17, TAU = 18, TOP = 19, BOTTOM = 20, HIGGS = 21 }
 
 const COLOUR_TINTS := {
   ColourCharge.RED: Color(1.0, 0.35, 0.35),
@@ -58,11 +58,7 @@ static var _blank_textures := {}
 func _ready() -> void:
   speed = limited_speed(speed)
   scale *= size
-  if isAnti:
-    match colour:
-      ColourCharge.RED: colour = ColourCharge.ANTIRED
-      ColourCharge.GREEN: colour = ColourCharge.ANTIGREEN
-      ColourCharge.BLUE: colour = ColourCharge.ANTIBLUE
+  if is_quark(): isAnti = false
   if not textures.is_empty():
     sprite.texture = textures[1] if isAnti and textures.size() > 1 else textures[0]
   var shape := CircleShape2D.new()
@@ -120,6 +116,9 @@ func world_collision_radius() -> float:
   var shape := $Area2D/CollisionShape2D.shape as CircleShape2D
   return shape.radius * absf(global_scale.x)
 
+func is_neutrino() -> bool:
+  return flavour in [Flavour.NEUTRINO, Flavour.DELTA_NEUTRINO]
+
 func is_quark() -> bool:
   return flavour in [Flavour.UP, Flavour.DOWN, Flavour.TOP, Flavour.BOTTOM]
 
@@ -159,7 +158,8 @@ func level_particle_name() -> String:
     Flavour.ELECTRON: return "positron" if isAnti else "electron"
     Flavour.MUON: return "anti_muon" if isAnti else "muon"
     Flavour.TAU: return "anti_tau" if isAnti else "tau"
-    Flavour.NEUTRINO: return "anti_neutrino" if isAnti else "neutrino"
+    Flavour.NEUTRINO: return "beta_neutrino" if isAnti else "alpha_neutrino"
+    Flavour.DELTA_NEUTRINO: return "delta_neutrino"
     Flavour.PHOTON: return "photon"
     Flavour.UP, Flavour.DOWN, Flavour.TOP, Flavour.BOTTOM:
       var name: String = {Flavour.UP: "up", Flavour.DOWN: "down", Flavour.TOP: "top", Flavour.BOTTOM: "bottom"}[flavour]

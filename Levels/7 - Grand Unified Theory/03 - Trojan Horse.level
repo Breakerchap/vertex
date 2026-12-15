@@ -15,7 +15,7 @@ magnet: {x=7, y=5, fixed=pc};
 
 emitter: {x=0, y=3, E, [up_r, up_g], period=2.0, fixed=pr};
 
-emitter: {x=0, y=5, E, [neutrino], period=2.0, fixed=pr};
+emitter: {x=0, y=5, E, [alpha_neutrino], period=2.0, fixed=pr};
 emitter: {x=0, y=2, E, [electron], period=4.0, fixed=pr};
 emitter: {x=0, y=4, E, [electron], period=4.0, fixed=pr};
 

@@ -10,6 +10,7 @@ const EXTENSION := ".solution"
 
 var level: Dictionary
 var fingerprint: String
+var legacy_neutrino_fingerprint: String
 var directory: String
 var legacy_directory: String
 
@@ -23,6 +24,7 @@ func _init(level_path: String, data: Dictionary, storage_root: String = ROOT) ->
   definition.erase("title")
   definition.erase("legacy_rates")
   fingerprint = JSON.stringify(definition, "", true, true).sha256_text()
+  legacy_neutrino_fingerprint = JSON.stringify(_legacy_neutrino_definition(definition), "", true, true).sha256_text()
 
 # Starting pieces reference the original declarations so their level settings and locks survive a round trip.
 func capture(snapshot: Dictionary, solution_name: String) -> Dictionary:
@@ -125,7 +127,7 @@ func restore(data: Dictionary) -> Dictionary:
     return {"error": "This solution is missing its level fingerprint."}
   if not data.get("buildings") is Array:
     return {"error": "The solution file is incomplete."}
-  var changed_version: bool = data.level != fingerprint
+  var changed_version: bool = data.level != fingerprint and data.level != legacy_neutrino_fingerprint
   var inventory: Dictionary = level.inventory.duplicate()
   var entries: Array[Dictionary] = []
   var occupied := {}
@@ -171,7 +173,7 @@ func restore(data: Dictionary) -> Dictionary:
       if entry.get("kind", key) != kind:
         return {"error": "The solution uses a piece that is unavailable in this level."}
       if changed_version and (not entry.is_empty() or piece.has("inventory_definition")):
-        if entry.is_empty() or piece.get("inventory_definition", "") != _inventory_definition(key):
+        if entry.is_empty() or piece.get("inventory_definition", "") not in [_inventory_definition(key), _legacy_inventory_definition(key)]:
           return {"error": "An inventory preset no longer matches its original definition."}
       if entry.is_empty(): entry = {"kind": kind, "facing": CATALOG.default_facing(kind)}
       if key != kind: entry.inventory_key = key
@@ -227,6 +229,28 @@ static func _matches_source_origin(origin: Variant, entry: Dictionary) -> bool:
 
 func _inventory_definition(key: String) -> String:
   return JSON.stringify(level.get("inventory_variants", {}).get(key, {}), "", true, true).sha256_text()
+
+# Recreate the pre-rename particle tokens before sorting JSON dictionary keys.
+static func _legacy_neutrino_definition(value: Variant) -> Variant:
+  if value is Dictionary:
+    var result := {}
+    for key in value:
+      result[_legacy_neutrino_definition(key)] = _legacy_neutrino_definition(value[key])
+    return result
+  if value is Array or value is PackedStringArray:
+    var result: Array = []
+    for item in value: result.append(_legacy_neutrino_definition(item))
+    return result
+  if value is String:
+    var tokens := RegEx.new()
+    tokens.compile("\\balpha_neutrino\\b")
+    var result := tokens.sub(value, "neutrino", true)
+    tokens.compile("\\bbeta_neutrino\\b")
+    return tokens.sub(result, "anti_neutrino", true)
+  return value
+
+func _legacy_inventory_definition(key: String) -> String:
+  return JSON.stringify(_legacy_neutrino_definition(level.get("inventory_variants", {}).get(key, {})), "", true, true).sha256_text()
 
 static func _index_in_range(value: Variant, limit: int) -> bool:
   return (value is int or value is float) and value >= 0 and value < limit and value == floor(value)

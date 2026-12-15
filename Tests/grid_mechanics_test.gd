@@ -48,7 +48,7 @@ func _at(particle: Particle, cell: Vector2) -> bool:
 func _momentum(particles: Array[Particle]) -> Vector2:
   var total := Vector2.ZERO
   for particle in particles:
-    if particle.flavour == Particle.Flavour.NEUTRINO: continue
+    if particle.is_neutrino(): continue
     var weight := particle.mass if particle.mass > 0.0 else 1.0
     total += weight * particle.speed * particle.direction.normalized()
   return total
@@ -67,7 +67,7 @@ func _movement_and_hitboxes() -> void:
     var particle := _particle(name, Vector2(20, 20))
     var art_width := particle.sprite.texture.get_width() * particle.sprite.global_scale.x
     _check(is_equal_approx(particle.world_collision_radius() * 2.0, art_width), name + " collision diameter must match its sprite.")
-    if particle.flavour == Particle.Flavour.NEUTRINO:
+    if particle.is_neutrino():
       _check(is_equal_approx(particle.scale.x, 0.16), name + " should be 60% larger.")
     particle.queue_free()
 
@@ -76,7 +76,7 @@ func _gravity() -> void:
   sim.gravity = Vector2(1, -1).normalized() * 0.5
   var electron := _particle("electron", Vector2.ZERO)
   var photon := _particle("photon", Vector2(0, 4))
-  var neutrino := _particle("neutrino", Vector2(0, 8))
+  var neutrino := _particle("alpha_neutrino", Vector2(0, 8))
   var proton := _particle("proton", Vector2(0, 12))
   var resting := _particle("muon", Vector2(0, 16), Vector2.ZERO, 0.0)
   var gluon := _particle("gluon", Vector2(0, 20))
@@ -136,7 +136,7 @@ func _devices() -> void:
   sim.step_simulation(2)
   _check(_at(through, Vector2.DOWN) and not rotated_gate.gate_open, "The gate should toggle only along its rotated axis.")
 
-  for name in ["photon", "electron", "positron", "muon", "anti_muon", "neutrino", "anti_neutrino",
+  for name in ["photon", "electron", "positron", "muon", "anti_muon", "alpha_neutrino", "beta_neutrino", "delta_neutrino",
       "up_r", "down_b", "w_plus", "w_minus", "z_boson"]:
     _new_board()
     _device("glass", Vector2.ZERO)
@@ -449,7 +449,7 @@ func _chronological_contacts() -> void:
   # with an approaching electron before this very same substep finishes.
   _new_board()
   var target := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
-  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var neutrino := _particle("alpha_neutrino", Vector2.LEFT)
   var incoming := _particle("electron", Vector2.RIGHT, Vector2.LEFT)
   neutrino.free_flight = true
   neutrino.flight_cell = Vector2.ZERO
@@ -504,16 +504,21 @@ func _ordinary_fusion_speed() -> void:
   _check(pion.direction == Vector2.RIGHT and is_equal_approx(pion.speed, 1.0),
     "Nonzero fusion momentum should determine direction, not reduce the product's standard speed.")
 
-  _new_board()
-  var anti := PARTICLES.instantiate(Particle.Flavour.UP, true, Particle.ColourCharge.GREEN)
-  sim.add_child(anti)
-  var neutrino := _particle("anti_neutrino", Vector2.ZERO)
-  var contact := {"at": Vector2.ZERO, "at_a": Vector2.ZERO, "at_b": Vector2.ZERO, "time": 0.0,
-    "velocity_a": Vector2.RIGHT * 1.5, "velocity_b": Vector2.UP}
-  _check(sim._neutrino_reaction(neutrino, anti, contact, {}, {}), "Antiquarks should support antineutrino colour cycling.")
-  var product := sim._particles()[0]
-  _check(product.isAnti and product.colour == Particle.ColourCharge.ANTIBLUE,
-    "Antineutrino conversion must preserve antiquark identity and cycle its anticolour.")
+  # Photon colour cycling must preserve each quark's velocity and lifetime.
+  for family in ["up", "down", "top", "bottom"]:
+    for i in range(3):
+      _new_board()
+      var colours := ["_r", "_g", "_b"]
+      var quark := _particle(family + colours[i], Vector2.ZERO, Vector2.UP, 0.8)
+      var photon := _particle("photon", Vector2.ZERO)
+      var lifetime := quark.decay_remaining
+      var contact := {"a": photon, "b": quark, "at": Vector2.ZERO, "at_a": Vector2.ZERO, "at_b": Vector2.ZERO,
+        "time": 0.0, "velocity_a": Vector2.RIGHT * 1.5, "velocity_b": Vector2.UP * 0.8}
+      sim._resolve_particle_contacts([], {}, {}, [contact], true)
+      var products := sim._particles()
+      _check(products.size() == 1 and products[0].level_particle_name() == family + colours[(i + 1) % 3]
+        and products[0].direction == Vector2.UP and is_equal_approx(products[0].speed, 0.8)
+        and products[0].decay_remaining == lifetime, "Photon must cycle only the quark colour.")
 
 func _mass_and_split() -> void:
   _new_board()
@@ -533,10 +538,10 @@ func _mass_and_split() -> void:
   sim.step_simulation(2.0)
   _check(sim._particles().size() == 2 and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT, "Equal masses with no written interaction should bounce.")
   _new_board()
-  a = _particle("anti_neutrino", Vector2.LEFT)
-  b = _particle("anti_neutrino", Vector2.RIGHT, Vector2.LEFT)
+  a = _particle("beta_neutrino", Vector2.LEFT)
+  b = _particle("beta_neutrino", Vector2.RIGHT, Vector2.LEFT)
   sim.step_simulation()
-  _check(sim._particles().size() == 2 and sim._particles().all(func(p: Particle) -> bool: return p.level_particle_name() == "neutrino"), "Two antineutrinos should produce two neutrinos.")
+  _check(sim._particles().size() == 2 and _at(a, Vector2.RIGHT * 0.5) and _at(b, Vector2.LEFT * 0.5), "Identical beta neutrinos should pass straight through.")
   _new_board()
   a = _particle("proton", Vector2.RIGHT, Vector2.LEFT)
   b = _particle("electron", Vector2.LEFT)
@@ -590,7 +595,7 @@ func _elastic_bounce() -> void:
   _check(a.motion_position().distance_to((impact + velocity_a * remaining) * CELL) < 0.01 and b.motion_position().distance_to(velocity_b * remaining * CELL) < 0.01, "Bouncing particles should continue from their contact positions during the rest of the tick.")
 
 func _muons_and_mass_speeds() -> void:
-  var expected := {"photon": [0.0, 1.5], "neutrino": [0.0, 1.5], "anti_neutrino": [0.0, 1.5], "electron": [1.0, 1.0],
+  var expected := {"photon": [0.0, 1.5], "alpha_neutrino": [0.0, 1.5], "beta_neutrino": [0.0, 1.5], "delta_neutrino": [0.0, 1.5], "electron": [1.0, 1.0],
     "positron": [1.0, 1.0], "muon": [2.0, 1.0], "anti_muon": [2.0, 1.0],
     "up_r": [2.0, 1.0], "pion_zero": [3.0, 1.0], "proton": [4.0, 0.5],
     "gluon": [0.0, 1.5], "z_boson": [5.0, 0.5], "w_plus": [5.0, 0.5], "w_minus": [5.0, 0.5],
@@ -605,15 +610,15 @@ func _muons_and_mass_speeds() -> void:
     ["muon", "anti_muon", ["photon", "photon", "photon", "photon"]],
     ["muon", "positron", ["electron", "photon", "photon"]],
     ["anti_muon", "electron", ["photon", "photon", "positron"]],
-    ["muon", "electron", ["electron", "electron", "neutrino", "neutrino"]],
-    ["anti_muon", "positron", ["neutrino", "neutrino", "positron", "positron"]],
+    ["muon", "electron", ["electron", "electron", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_muon", "positron", ["alpha_neutrino", "alpha_neutrino", "positron", "positron"]],
     ["tau", "positron", ["muon", "photon", "photon"]],
     ["anti_tau", "electron", ["anti_muon", "photon", "photon"]],
     ["tau", "anti_muon", ["electron", "photon", "photon", "photon", "photon"]],
     ["tau", "anti_tau", ["photon", "photon", "photon", "photon", "photon", "photon"]],
-    ["tau", "electron", ["electron", "muon", "neutrino", "neutrino"]],
-    ["tau", "muon", ["muon", "muon", "neutrino", "neutrino"]],
-    ["anti_tau", "anti_muon", ["anti_muon", "anti_muon", "neutrino", "neutrino"]],
+    ["tau", "electron", ["electron", "muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["tau", "muon", ["muon", "muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_tau", "anti_muon", ["anti_muon", "anti_muon", "alpha_neutrino", "alpha_neutrino"]],
   ]
   for reaction in reactions:
     _new_board()
@@ -625,21 +630,29 @@ func _muons_and_mass_speeds() -> void:
       names.append(particle.level_particle_name())
       _check(is_equal_approx(particle.speed, particle.standard_speed()), "Ordinary muon reaction products should move at their standard mass-based speeds.")
     names.sort()
-    _check(names == reaction[2], "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
+    var expected_names: Array = reaction[2].duplicate()
+    expected_names.sort()
+    _check(names == expected_names, "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
     sim.step_simulation(0.1)
     _check(sim._particles().size() == reaction[2].size(), "Reaction products should separate without immediately colliding.")
 
 func _neutrino_reactions() -> void:
   var conversions := {
-    "neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
+    "alpha_neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
       "muon": ["anti_muon"], "anti_muon": ["muon"], "tau": ["anti_tau"], "anti_tau": ["tau"],
       "top_g": ["bottom_g"], "bottom_b": ["top_b"], "proton": ["neutron"], "neutron": ["proton"],
       "delta_plus": ["delta_minus"], "delta_minus": ["delta_plus"],
       "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"]},
-    "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["tau"], "anti_muon": ["anti_tau"],
-      "tau": ["electron"], "anti_tau": ["positron"], "top_r": ["top_g"], "bottom_b": ["bottom_r"],
-      "up_r": ["up_g"], "up_g": ["up_b"], "down_b": ["down_r"], "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"],
+    "beta_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["tau"], "anti_muon": ["anti_tau"],
+      "tau": ["electron"], "anti_tau": ["positron"], "top_r": ["up_r"], "bottom_b": ["down_b"],
+      "up_r": ["top_r"], "up_g": ["top_g"], "down_b": ["bottom_b"],
+      "pion_plus": ["top_b", "top_g"], "pion_zero": ["bottom_b", "top_g"], "pion_minus": ["bottom_b", "bottom_g"],
       "proton": ["delta_plus"], "neutron": ["delta_minus"], "delta_plus": ["proton"], "delta_minus": ["neutron"]},
+    "delta_neutrino": {"electron": ["alpha_neutrino"], "positron": ["beta_neutrino"],
+      "muon": ["down_r"], "anti_muon": ["up_r"], "tau": ["bottom_r"], "anti_tau": ["top_r"],
+      "up_g": ["anti_muon"], "down_b": ["muon"], "top_g": ["anti_tau"], "bottom_b": ["tau"],
+      "pion_plus": ["anti_muon", "anti_muon"], "pion_zero": ["anti_muon", "muon"], "pion_minus": ["muon", "muon"],
+      "proton": ["higgs"], "neutron": ["z_boson"], "delta_plus": ["w_plus"], "delta_minus": ["w_minus"]},
   }
   for name in conversions:
     for target in conversions[name]:
@@ -662,7 +675,7 @@ func _neutrino_reactions() -> void:
     var photon := _particle("photon", Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation()
     _check(sim._particles().size() == 2 and _at(neutrino, Vector2.RIGHT * 0.5) and _at(photon, Vector2.LEFT * 0.5), "%s and photons should pass through one another." % name)
-    var bounce_targets := ["pion_zero"]
+    var bounce_targets := ["pion_zero"] if name == "alpha_neutrino" else []
     for target in bounce_targets:
       _new_board()
       neutrino = _particle(name, Vector2.LEFT)
@@ -676,20 +689,29 @@ func _neutrino_momentum() -> void:
   # Use direct contacts so the test isolates reaction momentum from W fields
   # and from the collision time or hitbox geometry.
   var conversions := [
-    ["neutrino", "electron", "positron", 0.8],
-    ["anti_neutrino", "electron", "muon", 0.8],
-    ["anti_neutrino", "muon", "tau", 0.8],
-    ["anti_neutrino", "tau", "electron", 0.8],
-    ["neutrino", "top_r", "bottom_r", 0.8],
-    ["neutrino", "up_r", "down_r", 0.8],
-    ["anti_neutrino", "up_r", "up_g", 0.8],
-    ["neutrino", "proton", "neutron", 0.4],
-    ["neutrino", "delta_plus", "delta_minus", 0.4],
-    ["neutrino", "delta_minus", "delta_plus", 0.4],
-    ["anti_neutrino", "proton", "delta_plus", 0.4],
-    ["anti_neutrino", "neutron", "delta_minus", 0.4],
-    ["neutrino", "w_plus", "w_minus", 0.4],
-    ["anti_neutrino", "w_minus", "z_boson", 0.4],
+    ["alpha_neutrino", "electron", "positron", 0.8],
+    ["beta_neutrino", "electron", "muon", 0.8],
+    ["beta_neutrino", "muon", "tau", 0.8],
+    ["beta_neutrino", "tau", "electron", 0.8],
+    ["alpha_neutrino", "top_r", "bottom_r", 0.8],
+    ["alpha_neutrino", "up_r", "down_r", 0.8],
+    ["beta_neutrino", "up_r", "top_r", 0.8],
+    ["alpha_neutrino", "proton", "neutron", 0.4],
+    ["alpha_neutrino", "delta_plus", "delta_minus", 0.4],
+    ["alpha_neutrino", "delta_minus", "delta_plus", 0.4],
+    ["beta_neutrino", "proton", "delta_plus", 0.4],
+    ["beta_neutrino", "neutron", "delta_minus", 0.4],
+    ["alpha_neutrino", "w_plus", "w_minus", 0.4],
+    ["beta_neutrino", "w_minus", "higgs", 0.4],
+    ["beta_neutrino", "w_plus", "z_boson", 0.4],
+    ["alpha_neutrino", "z_boson", "higgs", 0.4],
+    ["alpha_neutrino", "higgs", "z_boson", 0.4],
+    ["beta_neutrino", "higgs", "w_minus", 0.4],
+    ["delta_neutrino", "higgs", "proton", 0.4],
+    ["delta_neutrino", "w_minus", "delta_minus", 0.4],
+    ["delta_neutrino", "w_plus", "delta_plus", 0.4],
+    ["delta_neutrino", "z_boson", "neutron", 0.4],
+    ["beta_neutrino", "z_boson", "w_plus", 0.4],
   ]
   for spec in conversions:
     for reverse in [false, true]:
@@ -713,7 +735,7 @@ func _neutrino_momentum() -> void:
           "%s + %s should retain the target velocity subject to the product speed cap." % [spec[0], spec[1]])
 
   _new_board()
-  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var neutrino := _particle("alpha_neutrino", Vector2.LEFT)
   var electron := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation()
   var products := sim._particles()
@@ -722,7 +744,7 @@ func _neutrino_momentum() -> void:
     "A neutrino cannot impart motion to a stationary target.")
 
 func _conversion_building_state() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino"]:
     _new_board()
     var glass := _device("glass", Vector2.ZERO)
     _particle("electron", Vector2.LEFT)
@@ -732,7 +754,7 @@ func _conversion_building_state() -> void:
     sim.step_simulation(1.75)
     forecast.shadow.step_simulation(1.75)
     var products := sim._particles()
-    _check(products.size() == 1 and products[0].level_particle_name() == ("positron" if name == "neutrino" else "muon")
+    _check(products.size() == 1 and products[0].level_particle_name() == ("positron" if name == "alpha_neutrino" else "muon")
       and is_equal_approx(products[0].speed, 1.0) and _at(products[0], Vector2.RIGHT),
       "A transformation in glass must finish the original delay and resume at the original speed.")
     _check(forecast.shadow._particles().size() == 1 and _at(forecast.shadow._particles()[0], Vector2.RIGHT),
@@ -747,7 +769,7 @@ func _conversion_building_state() -> void:
   var heading := electron.direction
   var exit := electron.magnetic_exit
   var state := sim._motion_state(electron)
-  var neutrino := _particle("neutrino", Vector2.DOWN)
+  var neutrino := _particle("alpha_neutrino", Vector2.DOWN)
   var contact := {"at": at, "at_a": at, "at_b": at, "time": 0.0,
     "velocity_a": Vector2.UP * 1.5, "velocity_b": electron.travel_vector().normalized(),
     "leg_b": {"from": at, "start": 0.0, "state": state}}
@@ -759,7 +781,15 @@ func _conversion_building_state() -> void:
   _check(product.direction == exit and product.magnetic_exit.is_zero_approx(), "The converted particle should complete the turn once.")
 
 func _pair_products() -> void:
-  for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["anti_neutrino", "anti_neutrino", "neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
+  for name in ["alpha_neutrino", "beta_neutrino", "delta_neutrino"]:
+    _new_board()
+    var first := _particle(name, Vector2.LEFT)
+    var second := _particle(name, Vector2.RIGHT, Vector2.LEFT)
+    sim.step_simulation()
+    _check(sim._particles().size() == 2 and _at(first, Vector2.RIGHT * 0.5) and _at(second, Vector2.LEFT * 0.5),
+      "Same-type neutrinos must pass through without transmutation.")
+  for reaction in [["electron", "positron", "photon"], ["alpha_neutrino", "beta_neutrino", "photon"],
+      ["alpha_neutrino", "delta_neutrino", "photon"], ["beta_neutrino", "delta_neutrino", "photon"]]:
     for head_on in [false, true]:
       _new_board()
       var first := _particle(reaction[0], Vector2.LEFT)
@@ -779,12 +809,12 @@ func _pair_products() -> void:
         _check(products[0].direction == -products[1].direction and is_zero_approx(products[0].direction.x), "Head-on reactions should fire perpendicular to the collision axis.")
 
   _new_board()
-  var a := _particle("neutrino", Vector2.ZERO)
-  var b := _particle("neutrino", Vector2.ZERO, Vector2.ONE)
+  var a := _particle("alpha_neutrino", Vector2.ZERO)
+  var b := _particle("delta_neutrino", Vector2.ZERO, Vector2.ONE)
   var diagonal := Vector2.ONE.normalized()
   var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 0.75, "velocity_b": diagonal * 0.25}
   _check(sim._combined_momentum(a, b, contact).is_zero_approx(), "Two neutrinos have zero combined reaction momentum.")
-  sim._pair_reaction(a, b, contact, Particle.Flavour.NEUTRINO, true)
+  sim._pair_reaction(a, b, contact, Particle.Flavour.PHOTON)
   var products := sim._particles()
   var relative := Vector2.RIGHT * 0.75 - diagonal * 0.25
   _check(products.size() == 2 and absf(products[0].direction.normalized().dot(relative.normalized())) < 0.001
@@ -814,7 +844,7 @@ func _pair_products() -> void:
     "Even a high-momentum collision should produce opposite perpendicular photons at light speed.")
 
 func _reflectors_and_neutrino_holders() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino", "delta_neutrino"]:
     _new_board()
     var particle := _particle(name, Vector2.LEFT * 2.0)
     var gate = _device("gate", Vector2.LEFT)
@@ -829,7 +859,7 @@ func _reflectors_and_neutrino_holders() -> void:
     _particle("electron", Vector2.RIGHT * 3.0, Vector2.LEFT)
     sim.step_simulation()
     var products := sim._particles().filter(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.PHOTON)
-    var result := "muon" if name == "anti_neutrino" else "positron"
+    var result := "muon" if name == "beta_neutrino" else ("alpha_neutrino" if name == "delta_neutrino" else "positron")
     _check(holder.held_particle == null and products.size() == 1 and products[0].level_particle_name() == result and products[0].direction == Vector2.LEFT, "A reaction should release the holder and its product.")
   for name in ["photon", "pion_zero", "neutron", "electron", "pion_plus", "proton"]:
     for side in [Vector2.UP, Vector2.DOWN, Vector2.RIGHT]:
@@ -861,7 +891,7 @@ func _reflectors_and_neutrino_holders() -> void:
     _check(not neutral.is_queued_for_deletion() and neutral.direction.is_equal_approx(Vector2.RIGHT)
       and neutral.motion_position().distance_to(Vector2.RIGHT * CELL) < 0.01,
       "%s should turn 90 degrees through the mirror centre, staying on the lane." % name)
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino", "delta_neutrino"]:
     _new_board()
     _device("reflector", Vector2.ZERO, {"orientation": 1})
     var neutrino := _particle(name, Vector2.UP * 2.0, Vector2.DOWN)
@@ -1018,7 +1048,7 @@ func _z_boson_bounces() -> void:
   sim.step_simulation(6.0)
   _check(_at(z, Vector2.RIGHT) and not gate.gate_open, "A Z boson should pass through an open gate.")
 
-  for name in ["electron", "proton", "photon", "neutrino", "z_boson"]:
+  for name in ["electron", "proton", "photon", "z_boson"]:
     _new_board()
     z = _particle("z_boson", Vector2.RIGHT, Vector2.LEFT)
     var incoming := _particle(name, Vector2.LEFT)
@@ -1028,6 +1058,15 @@ func _z_boson_bounces() -> void:
       and is_equal_approx(z.speed, 0.5) and is_equal_approx(incoming.speed, incoming_speed),
       "A Z boson and %s should both reflect and keep their speeds." % name)
 
+  # Neutrinos convert Z bosons rather than triggering the normal reflection.
+  for spec in [["alpha_neutrino", "higgs"], ["beta_neutrino", "w_plus"], ["delta_neutrino", "neutron"]]:
+    _new_board()
+    z = _particle("z_boson", Vector2.ZERO, Vector2.ZERO, 0.0)
+    var neutrino := _particle(spec[0], Vector2.LEFT)
+    sim.step_simulation(1.0)
+    var products := sim._particles()
+    _check(z.is_queued_for_deletion() and neutrino.is_queued_for_deletion() and products.size() == 1
+      and products[0].level_particle_name() == spec[1], "Neutrino conversions must take priority over Z reflection.")
   # A faster particle hitting a Z boson from behind must reflect without
   # reversing the Z. Repeat on the same Z to cover successive contacts.
   for heading in [Vector2.RIGHT, Vector2.LEFT]:
@@ -1143,14 +1182,14 @@ func _w_boson_fields() -> void:
     _check(sim._particles().size() == 2 and boson.trapped_by == gluon and _at(gluon, Vector2.ZERO),
       name + " should be caught by a gluon without moving the gluon via its field.")
 
-    for neutrino_name in ["neutrino", "anti_neutrino"]:
+    for neutrino_name in ["alpha_neutrino", "beta_neutrino", "delta_neutrino"]:
       _new_board()
       _particle(name, Vector2.ZERO)
       var neutrino := _particle(neutrino_name, Vector2.RIGHT, Vector2.LEFT)
       sim.step_simulation()
       var products := sim._particles()
       var flipped := "w_minus" if name == "w_plus" else "w_plus"
-      var expected := flipped if neutrino_name == "neutrino" else "z_boson"
+      var expected := flipped if neutrino_name == "alpha_neutrino" else (("z_boson" if name == "w_plus" else "higgs") if neutrino_name == "beta_neutrino" else ("delta_plus" if name == "w_plus" else "delta_minus"))
       _check(products.size() == 1 and products[0].level_particle_name() == expected,
         "%s should convert %s to %s." % [neutrino_name, name, expected])
       if products.size() == 1:
@@ -1192,7 +1231,7 @@ func _gluon_buildings() -> void:
   gluon = _particle("gluon", Vector2.LEFT) as BOSON
   sim.step_simulation(2.0 / 1.5)
   _check(_at(gluon, Vector2(1, -1)) and gluon.trail_points.size() == 4, "A pusher should shift the tip and leave both bends in the trail.")
-  var probe := _particle("neutrino", Vector2(10, 10))
+  var probe := _particle("alpha_neutrino", Vector2(10, 10))
   _check(not gluon.sweep_trail(probe, Vector2(0.0, -0.5) * CELL, Vector2.ZERO).is_empty()
     and gluon.sweep_trail(probe, Vector2(-0.55, -0.7) * CELL, Vector2.ZERO).is_empty(), "Only the actual bent gluon trail should trap particles.")
 
@@ -1471,7 +1510,7 @@ func _emitter_periods() -> void:
     _check(sim._particles().size() == roundi(6.0 / period), "Unexpected number of emissions at period %s." % period)
 
 func _neutrino_detectors() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino", "delta_neutrino"]:
     _new_board()
     var rejecting := _device("detector", Vector2.LEFT, {"accepted": ["photon"] as Array[String]})
     var accepting := _device("detector", Vector2.RIGHT, {"accepted": [name] as Array[String]})
@@ -1485,9 +1524,13 @@ func _neutrino_detectors() -> void:
       "%s should bypass rejecting detectors and be consumed by an accepting detector in live and forecast runs." % name)
     forecast.dispose()
 
-func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int, bottoms: int, context: String) -> void:
+func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int, bottoms: int, context: String,
+    expected_colours: Array[int] = [1, 2, 3]) -> void:
   var baryon_names := ["delta_minus", "neutron", "proton", "delta_plus"]
-  var expected: Array[String] = [baryon_names[ups]]
+  var pion_names := ["pion_minus", "pion_zero", "pion_plus"]
+  var expected_name: String = pion_names[ups] if expected_colours.size() == 2 else baryon_names[ups]
+  var expected_speed := 1.0 if expected_colours.size() == 2 else 0.5
+  var expected: Array[String] = [expected_name]
   for i in range(tops): expected.append("positron")
   for i in range(bottoms): expected.append("electron")
   expected.sort()
@@ -1499,8 +1542,8 @@ func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int
       leptons.append(product)
       _check(is_equal_approx(product.speed, 1.0), context + ": emitted leptons must travel at their standard speed.")
     else:
-      _check(product.level_particle_name() == baryon_names[ups] and product.constituents.size() == 3,
-        context + ": the baryon must have three light constituents.")
+      _check(product.level_particle_name() == expected_name and product.constituents.size() == expected_colours.size(),
+        context + ": the hadron must have the expected number of light constituents.")
       var colours: Array[int] = []
       var up_count := 0
       for quark in product.constituents:
@@ -1508,9 +1551,9 @@ func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int
         if quark.x == Particle.Flavour.UP: up_count += 1
         colours.append(quark.y)
       colours.sort()
-      _check(colours == [1, 2, 3] and up_count == ups and product.decay_remaining < 0.0,
-        context + ": baryon must be stable with the original three colours and correct flavour count.")
-      _check(is_equal_approx(product.speed, 0.5) or is_zero_approx(product.speed), context + ": baryon must retain the normal fusion speed.")
+      _check(colours == expected_colours and up_count == ups and product.decay_remaining < 0.0,
+        context + ": the hadron must be stable with its original colours and correct flavour count.")
+      _check(is_equal_approx(product.speed, expected_speed) or is_zero_approx(product.speed), context + ": the hadron must retain the normal fusion speed.")
   names.sort()
   _check(names == expected, context + ": wrong fusion products: " + str(names))
   for i in range(leptons.size()):
@@ -1578,8 +1621,8 @@ func _heavy_baryon_fusion() -> void:
   _particle("up_g", Vector2.ZERO, Vector2.LEFT)
   _particle("down_r", Vector2.ZERO, Vector2.UP)
   sim.step_simulation(0.1)
-  _check(sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON and p.mass < 4.0),
-    "A duplicate colour must not form a baryon or release a heavy-quark lepton.")
+  _check(sim._particles().all(func(p: Particle) -> bool: return p.mass < 4.0),
+    "A duplicate colour must not form a baryon; valid two-colour pion fusion is still allowed.")
 
   _new_board()
   _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1590,59 +1633,74 @@ func _heavy_baryon_fusion() -> void:
   _check(sim._particles().size() == 4 and sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON),
     "Higgs fields must suppress heavy-quark baryon fusion.")
 
-func _heavy_quark_exchange() -> void:
-  var reactions := [["top", "down", "bottom", "up"],
-    ["bottom", "up", "top", "down"], ["top", "bottom", "bottom", "top"],
-    ["down", "top", "up", "bottom"], ["up", "bottom", "down", "top"],
-    ["bottom", "top", "top", "bottom"]]
-  for reaction in reactions:
-    for left_colour in ["_r", "_g", "_b"]:
-      for right_colour in ["_r", "_g", "_b"]:
-        _new_board()
-        var a := _particle(reaction[0] + left_colour, Vector2.LEFT)
-        var b := _particle(reaction[1] + right_colour, Vector2.RIGHT, Vector2.LEFT)
-        if a.decay_remaining >= 0.0: a.decay_remaining = 3.5
-        if b.decay_remaining >= 0.0: b.decay_remaining = 4.5
-        var remaining_a := a.decay_remaining
-        var remaining_b := b.decay_remaining
-        var forecast := FORECAST.new(sim, [])
-        sim.step_simulation(2.0)
-        forecast.shadow.step_simulation(2.0)
-        var expected_a: String = (reaction[0] if left_colour == right_colour else reaction[2]) + left_colour
-        var expected_b: String = (reaction[1] if left_colour == right_colour else reaction[3]) + right_colour
-        for board in [sim, forecast.shadow]:
-          var products: Array[Particle] = board._particles()
-          _check(products.size() == 2, "Quark exchange must retain exactly two quarks.")
-          if products.size() != 2: continue
-          var first: Particle = products[0]
-          var second: Particle = products[1]
-          _check(first.level_particle_name() == expected_a and second.level_particle_name() == expected_b,
-            "Heavy quarks must exchange flavours only across different colours.")
-          _check(first.direction == Vector2.RIGHT and second.direction == Vector2.LEFT and _at(first, Vector2.RIGHT) and _at(second, Vector2.LEFT),
-            "Exchange must preserve each quark's trajectory without bouncing or repeating while overlapping.")
-          _check(is_equal_approx(first.speed, 1.0) and is_equal_approx(second.speed, 1.0), "Exchange must preserve both speeds.")
-          _check(is_equal_approx(first.decay_remaining, maxf(-1.0, remaining_a - 2.0))
-            and is_equal_approx(second.decay_remaining, maxf(-1.0, remaining_b - 2.0)),
-            "Exchange must preserve independent decay timers and stable light quarks.")
-        forecast.dispose()
+func _heavy_quark_pion_fusion() -> void:
+  # Every ordered pair involving at least one heavy quark, across every
+  # colour combination. Forecasts must agree with the chronological solver.
+  var flavours := ["up", "down", "top", "bottom"]
+  var colours := ["_r", "_g", "_b"]
+  for left in flavours:
+    for right in flavours:
+      if left in ["up", "down"] and right in ["up", "down"]: continue
+      var pair := [left, right]
+      var tops := pair.count("top")
+      var bottoms := pair.count("bottom")
+      var ups := pair.count("up") + tops
+      for i in range(colours.size()):
+        for j in range(colours.size()):
+          _new_board()
+          var left_name: String = left + colours[i]
+          var right_name: String = right + colours[j]
+          var a := _particle(left_name, Vector2.LEFT)
+          var b := _particle(right_name, Vector2.RIGHT, Vector2.LEFT)
+          # Fusion must trigger before the normal decay timer expires.
+          if a.decay_remaining >= 0.0: a.decay_remaining = 3.5
+          if b.decay_remaining >= 0.0: b.decay_remaining = 4.5
+          var remaining_a := a.decay_remaining
+          var remaining_b := b.decay_remaining
+          var forecast := FORECAST.new(sim, [])
+          sim.step_simulation(1.0)
+          forecast.shadow.step_simulation(1.0)
+          for board in [sim, forecast.shadow]:
+            if i == j:
+              var products: Array[Particle] = board._particles()
+              _check(products.size() == 2, "Same-colour heavy quarks must pass through without fusing.")
+              if products.size() != 2: continue
+              var first: Particle = products[0]
+              var second: Particle = products[1]
+              _check(first.level_particle_name() == left_name and second.level_particle_name() == right_name
+                and first.direction == Vector2.RIGHT and second.direction == Vector2.LEFT
+                and _at(first, Vector2.ZERO) and _at(second, Vector2.ZERO),
+                "Same-colour quarks must preserve flavour and cross without changing direction.")
+              _check(is_equal_approx(first.speed, 1.0) and is_equal_approx(second.speed, 1.0)
+                and is_equal_approx(first.decay_remaining, maxf(-1.0, remaining_a - 1.0))
+                and is_equal_approx(second.decay_remaining, maxf(-1.0, remaining_b - 1.0)),
+                "Passing quarks must preserve speed and their independent countdowns.")
+            else:
+              var pair_colours: Array[int] = [i + 1, j + 1]
+              pair_colours.sort()
+              _check_heavy_fusion_products(board, ups, tops, bottoms, left_name + " + " + right_name, pair_colours)
+          if i != j:
+            _check(a.is_queued_for_deletion() and b.is_queued_for_deletion(), "Both reactants must be consumed in a single fusion.")
+          forecast.dispose()
 
-  for pair in [["top_r", "up_g"], ["bottom_b", "down_r"], ["top_g", "muon"], ["bottom_r", "anti_muon"]]:
+  # Non-quark contacts that do not support fusion still follow the mass rules.
+  for pair in [["top_g", "muon"], ["bottom_r", "anti_muon"]]:
     _new_board()
     var heavy := _particle(pair[0], Vector2.LEFT)
     var light := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation(2.0)
     _check(light.is_queued_for_deletion() and not heavy.is_queued_for_deletion() and _at(heavy, Vector2.RIGHT)
       and heavy.direction == Vector2.RIGHT and is_equal_approx(heavy.speed, 1.0),
-      "Heavy quarks must use standard unequal-mass absorption for non-exchange contacts.")
+      "Heavy quarks must use standard unequal-mass absorption for non-fusing contacts.")
 
-  for pair in [["top_r", "top_g"], ["bottom_r", "bottom_b"], ["top_g", "pion_zero"], ["bottom_b", "tau"]]:
+  for pair in [["top_g", "pion_zero"], ["bottom_b", "tau"]]:
     _new_board()
     var a := _particle(pair[0], Vector2.LEFT)
     var b := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation(2.0)
     _check(not a.is_queued_for_deletion() and not b.is_queued_for_deletion() and sim._particles().size() == 2
       and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT,
-      "Non-exchanging mass-three particles must use the normal equal-mass bounce.")
+      "Non-fusing mass-three particles must use the normal equal-mass bounce.")
 
   _new_board()
   _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1650,12 +1708,12 @@ func _heavy_quark_exchange() -> void:
   var down := _particle("down_g", Vector2.RIGHT, Vector2.LEFT)
   sim.step_simulation(2.0)
   _check(not top.is_queued_for_deletion() and not down.is_queued_for_deletion() and _at(top, Vector2.ZERO) and _at(down, Vector2.ZERO)
-    and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark exchange and pause decay.")
+    and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark fusion and pause decay.")
 
 func _check_neutrino_rays(products: Array[Particle], forward: Vector2, context: String) -> void:
   var rays: Array[Particle] = []
   for product in products:
-    if product.flavour == Particle.Flavour.NEUTRINO: rays.append(product)
+    if product.is_neutrino(): rays.append(product)
   _check(rays.size() == 2, context + ": expected two neutrino rays.")
   if rays.size() != 2: return
   var first := rays[0].direction.normalized()
@@ -1681,7 +1739,7 @@ func _decay_neutrino_directions() -> void:
       var muon_count := 0
       var rays: Array[Particle] = []
       for product in products:
-        if product.flavour == Particle.Flavour.NEUTRINO:
+        if product.is_neutrino():
           _check(product.isAnti == (name == "anti_tau"), "Both decay neutrinos must match the tau's antiparticle status.")
           rays.append(product)
         elif product.flavour == Particle.Flavour.MUON:
@@ -1813,8 +1871,8 @@ func _reaction_exit_momentum() -> void:
         "Heavy quark decay should use the momentum triangle at standard speeds.")
 
 func _third_generation_and_higgs() -> void:
-  var decays := [["tau", ["muon", "neutrino", "neutrino"]],
-    ["anti_tau", ["anti_muon", "anti_neutrino", "anti_neutrino"]]]
+  var decays := [["tau", ["muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_tau", ["anti_muon", "beta_neutrino", "beta_neutrino"]]]
   for colour in ["r", "g", "b"]:
     decays.append(["top_" + colour, ["positron", "up_" + colour]])
     decays.append(["bottom_" + colour, ["down_" + colour, "electron"]])
@@ -1832,7 +1890,9 @@ func _third_generation_and_higgs() -> void:
     for product in forecast.shadow._particles(): predicted.append(product.level_particle_name())
     names.sort()
     predicted.sort()
-    _check(names == spec[1] and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts: " + spec[0])
+    var expected_names: Array = spec[1].duplicate()
+    expected_names.sort()
+    _check(names == expected_names and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts: " + spec[0])
     for product in sim._particles():
       _check(is_equal_approx(product.speed, product.standard_speed()) and not product.direction.is_zero_approx(),
         "Decay products must launch at their standard speeds.")
@@ -1844,7 +1904,7 @@ func _third_generation_and_higgs() -> void:
   _new_board()
   var heavy := _particle("top_g", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation(2)
-  _particle("neutrino", Vector2.LEFT)
+  _particle("alpha_neutrino", Vector2.LEFT)
   sim.step_simulation(1)
   var converted := sim._particles()
   _check(converted.size() == 1 and converted[0].level_particle_name() == "bottom_g" and absf(converted[0].decay_remaining - 2.0) < 0.00001,
@@ -1872,17 +1932,23 @@ func _third_generation_and_higgs() -> void:
   var tau := _particle("tau", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation(6)
   _check(not tau.is_queued_for_deletion() and is_equal_approx(tau.decay_remaining, 5.0), "Higgs fields pause decay indefinitely.")
-  var neutrino := _particle("neutrino", Vector2.LEFT)
-  sim.step_simulation(2)
-  _check(not higgs.is_queued_for_deletion() and not neutrino.is_queued_for_deletion() and not tau.is_queued_for_deletion(),
-    "Neither a Higgs nor its protected particles may be transmuted by neutrinos.")
   higgs.queue_free()
-  neutrino.queue_free()
   sim.step_simulation(4.9)
   _check(not tau.is_queued_for_deletion(), "Leaving a Higgs field must resume the saved countdown.")
   sim.step_simulation(0.1)
   _check(tau.is_queued_for_deletion(), "Paused decay must occur after five unprotected ticks.")
 
+  # Direct neutrino-Higgs contact is allowed despite the surrounding field.
+  for spec in [["alpha_neutrino", "z_boson"], ["beta_neutrino", "w_minus"], ["delta_neutrino", "proton"]]:
+    _new_board()
+    higgs = _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
+    var neutrino := _particle(spec[0], Vector2.LEFT)
+    sim.step_simulation(2.0)
+    var products := sim._particles()
+    _check(higgs.is_queued_for_deletion() and neutrino.is_queued_for_deletion()
+      and products.size() == 1 and products[0].level_particle_name() == spec[1],
+      "Direct Higgs-neutrino contact must convert the Higgs.")
+    _check(sim._higgs_centres.is_empty(), "A converted Higgs must immediately lose its field.")
   _new_board()
   _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
   var w := _particle("w_plus", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1922,7 +1988,7 @@ func _run() -> void:
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()
-  _heavy_quark_exchange()
+  _heavy_quark_pion_fusion()
   _heavy_baryon_fusion()
   _decay_neutrino_directions()
   _reaction_exit_momentum()
