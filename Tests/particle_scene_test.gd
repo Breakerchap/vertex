@@ -14,6 +14,9 @@ func _check(condition: bool, message: String) -> void:
     push_error(message)
 
 func _run() -> void:
+  _check(PARTICLES.texture_for("alpha_neutrino").resource_path == "res://alpha_neutrino.png", "Alpha neutrino must use the new artwork.")
+  _check(PARTICLES.texture_for("beta_neutrino").resource_path == "res://beta_neutrino.png", "Beta neutrino must use the new artwork.")
+  _check(PARTICLES.emission_name("neutrino") == "alpha_neutrino" and PARTICLES.emission_name("anti_neutrino") == "beta_neutrino", "Legacy names must resolve to the new catalogue entries.")
   var paths := {}
   for name in PARTICLES.TYPES:
     var type: Array = PARTICLES.TYPES[name]

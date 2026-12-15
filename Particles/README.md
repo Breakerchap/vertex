@@ -14,8 +14,8 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 
 | Decaying particle | Products |
 |---|---|
-| Tau | Muon + 2 neutrinos |
-| Antitau | Antimuon + 2 antineutrinos |
+| Tau | Muon + 2 alpha neutrinos |
+| Antitau | Antimuon + 2 beta neutrinos |
 | Top | Up of the same colour + positron |
 | Bottom | Down of the same colour + electron |
 
@@ -25,7 +25,7 @@ Tau decay sends the muon forward and the two neutrinos in opposite directions ex
 
 | Mass | Particles |
 |---|---|
-| 0 | Photon, neutrino, antineutrino, gluon |
+| 0 | Photon, alpha neutrino, beta neutrino, gluon |
 | 1 | Electron, positron |
 | 2 | Up/down quarks, muon, antimuon |
 | 3 | Pions, tau, antitau, top/bottom quarks |
@@ -55,10 +55,10 @@ Three matter quarks with distinct red, green and blue colours may form a baryon,
 
 For opposite-charge charged leptons of generations a and b, annihilate the smaller stack into 2 × min(a,b) photons; retain a lepton of generation |a-b| and the heavier lepton's charge if the difference is nonzero. The survivor follows the combined incoming momentum (relative collision axis if zero), and mirrored photon pairs carry the remaining longitudinal momentum as closely as their fixed speed and minimum 20° angular spacing permit. Sideways photon momenta cancel. Balanced complete annihilation retains the original four- or six-ray burst; electron–positron products retain the existing perpendicular-ray rule.
 
-For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two neutrinos in opposite directions perpendicular to the combined incoming momentum (relative collision axis when momentum is zero). The two charged products use distinct axial or diagonal rays, excluding the neutrino directions. Choose the pair that best matches the incoming momentum while favouring the original lanes; all products travel at standard speeds and have at least 45° of angular separation. Neutrinos do not carry reaction momentum. Equal-charge electrons pass; equal-charge muons and taus bounce.
+For same-charge leptons of different generations, lower the heavier one by one generation, retain the lighter one, and emit two alpha neutrinos in opposite directions perpendicular to the combined incoming momentum (relative collision axis when momentum is zero). The two charged products use distinct axial or diagonal rays, excluding the neutrino directions. Choose the pair that best matches the incoming momentum while favouring the original lanes; all products travel at standard speeds and have at least 45° of angular separation. Neutrinos do not carry reaction momentum. Equal-charge electrons pass; equal-charge muons and taus bounce.
 
 These are deterministic gameplay rules, not a relativistic particle model: where fixed speeds and angular separation conflict with exact momentum conservation, the game prioritises distinct trajectories and normal speeds.
 
 ### Neutrino conversions
 
-Neutrinos invert charged-lepton signs and switch up/down or top/bottom without changing colour. Antineutrinos cycle electron → muon → tau → electron (and their corresponding antiparticles), and cycle each quark's colour red → green → blue → red. Existing pion, baryon, and W-boson conversions are otherwise unchanged outside the Higgs field.
+Alpha neutrinos invert charged-lepton signs and switch up/down or top/bottom without changing colour. Beta neutrinos cycle electron → muon → tau → electron (and their corresponding antiparticles), and cycle each quark's colour red → green → blue → red. Existing pion, baryon, and W-boson conversions are otherwise unchanged outside the Higgs field.

@@ -7,8 +7,8 @@ cost_medal: {65};
 star_medal: {any: period=1.0; cost: 215};
 
 
-emitter: {x=4, y=0, N, [neutrino], period=3.0, fixed=pr};
-emitter: {x=6, y=0, N, [neutrino], period=3.0, fixed=pr};
+emitter: {x=4, y=0, N, [alpha_neutrino], period=3.0, fixed=pr};
+emitter: {x=6, y=0, N, [alpha_neutrino], period=3.0, fixed=pr};
 emitter: {x=2, y=0, N, [down_g], period=3.0, fixed=pr};
 emitter: {x=8, y=0, N, [up_r], period=3.0, fixed=pr};
 detector: {x=5, y=7, [photon], fixed=p};

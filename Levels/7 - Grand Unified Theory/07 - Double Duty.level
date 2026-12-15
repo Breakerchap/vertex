@@ -8,7 +8,7 @@ star_medal: {any@d1: period=4; any@d2: period=1};
 
 
 emitter: {x=4, y=9, S, [muon], period=4.0, fixed=pr};
-emitter: {x=7, y=9, S, [anti_neutrino], period=2.0, fixed=pr};
+emitter: {x=7, y=9, S, [beta_neutrino], period=2.0, fixed=pr};
 
 emitter: {x=11, y=5, W, [up_r], period=2.0, fixed=pr}
 

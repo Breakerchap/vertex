@@ -76,7 +76,7 @@ func _gravity() -> void:
   sim.gravity = Vector2(1, -1).normalized() * 0.5
   var electron := _particle("electron", Vector2.ZERO)
   var photon := _particle("photon", Vector2(0, 4))
-  var neutrino := _particle("neutrino", Vector2(0, 8))
+  var neutrino := _particle("alpha_neutrino", Vector2(0, 8))
   var proton := _particle("proton", Vector2(0, 12))
   var resting := _particle("muon", Vector2(0, 16), Vector2.ZERO, 0.0)
   var gluon := _particle("gluon", Vector2(0, 20))
@@ -136,7 +136,7 @@ func _devices() -> void:
   sim.step_simulation(2)
   _check(_at(through, Vector2.DOWN) and not rotated_gate.gate_open, "The gate should toggle only along its rotated axis.")
 
-  for name in ["photon", "electron", "positron", "muon", "anti_muon", "neutrino", "anti_neutrino",
+  for name in ["photon", "electron", "positron", "muon", "anti_muon", "alpha_neutrino", "beta_neutrino",
       "up_r", "down_b", "w_plus", "w_minus", "z_boson"]:
     _new_board()
     _device("glass", Vector2.ZERO)
@@ -449,7 +449,7 @@ func _chronological_contacts() -> void:
   # with an approaching electron before this very same substep finishes.
   _new_board()
   var target := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
-  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var neutrino := _particle("alpha_neutrino", Vector2.LEFT)
   var incoming := _particle("electron", Vector2.RIGHT, Vector2.LEFT)
   neutrino.free_flight = true
   neutrino.flight_cell = Vector2.ZERO
@@ -507,7 +507,7 @@ func _ordinary_fusion_speed() -> void:
   _new_board()
   var anti := PARTICLES.instantiate(Particle.Flavour.UP, true, Particle.ColourCharge.GREEN)
   sim.add_child(anti)
-  var neutrino := _particle("anti_neutrino", Vector2.ZERO)
+  var neutrino := _particle("beta_neutrino", Vector2.ZERO)
   var contact := {"at": Vector2.ZERO, "at_a": Vector2.ZERO, "at_b": Vector2.ZERO, "time": 0.0,
     "velocity_a": Vector2.RIGHT * 1.5, "velocity_b": Vector2.UP}
   _check(sim._neutrino_reaction(neutrino, anti, contact, {}, {}), "Antiquarks should support antineutrino colour cycling.")
@@ -533,10 +533,10 @@ func _mass_and_split() -> void:
   sim.step_simulation(2.0)
   _check(sim._particles().size() == 2 and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT, "Equal masses with no written interaction should bounce.")
   _new_board()
-  a = _particle("anti_neutrino", Vector2.LEFT)
-  b = _particle("anti_neutrino", Vector2.RIGHT, Vector2.LEFT)
+  a = _particle("beta_neutrino", Vector2.LEFT)
+  b = _particle("beta_neutrino", Vector2.RIGHT, Vector2.LEFT)
   sim.step_simulation()
-  _check(sim._particles().size() == 2 and sim._particles().all(func(p: Particle) -> bool: return p.level_particle_name() == "neutrino"), "Two antineutrinos should produce two neutrinos.")
+  _check(sim._particles().size() == 2 and sim._particles().all(func(p: Particle) -> bool: return p.level_particle_name() == "alpha_neutrino"), "Two antineutrinos should produce two neutrinos.")
   _new_board()
   a = _particle("proton", Vector2.RIGHT, Vector2.LEFT)
   b = _particle("electron", Vector2.LEFT)
@@ -590,7 +590,7 @@ func _elastic_bounce() -> void:
   _check(a.motion_position().distance_to((impact + velocity_a * remaining) * CELL) < 0.01 and b.motion_position().distance_to(velocity_b * remaining * CELL) < 0.01, "Bouncing particles should continue from their contact positions during the rest of the tick.")
 
 func _muons_and_mass_speeds() -> void:
-  var expected := {"photon": [0.0, 1.5], "neutrino": [0.0, 1.5], "anti_neutrino": [0.0, 1.5], "electron": [1.0, 1.0],
+  var expected := {"photon": [0.0, 1.5], "alpha_neutrino": [0.0, 1.5], "beta_neutrino": [0.0, 1.5], "electron": [1.0, 1.0],
     "positron": [1.0, 1.0], "muon": [2.0, 1.0], "anti_muon": [2.0, 1.0],
     "up_r": [2.0, 1.0], "pion_zero": [3.0, 1.0], "proton": [4.0, 0.5],
     "gluon": [0.0, 1.5], "z_boson": [5.0, 0.5], "w_plus": [5.0, 0.5], "w_minus": [5.0, 0.5],
@@ -605,15 +605,15 @@ func _muons_and_mass_speeds() -> void:
     ["muon", "anti_muon", ["photon", "photon", "photon", "photon"]],
     ["muon", "positron", ["electron", "photon", "photon"]],
     ["anti_muon", "electron", ["photon", "photon", "positron"]],
-    ["muon", "electron", ["electron", "electron", "neutrino", "neutrino"]],
-    ["anti_muon", "positron", ["neutrino", "neutrino", "positron", "positron"]],
+    ["muon", "electron", ["electron", "electron", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_muon", "positron", ["alpha_neutrino", "alpha_neutrino", "positron", "positron"]],
     ["tau", "positron", ["muon", "photon", "photon"]],
     ["anti_tau", "electron", ["anti_muon", "photon", "photon"]],
     ["tau", "anti_muon", ["electron", "photon", "photon", "photon", "photon"]],
     ["tau", "anti_tau", ["photon", "photon", "photon", "photon", "photon", "photon"]],
-    ["tau", "electron", ["electron", "muon", "neutrino", "neutrino"]],
-    ["tau", "muon", ["muon", "muon", "neutrino", "neutrino"]],
-    ["anti_tau", "anti_muon", ["anti_muon", "anti_muon", "neutrino", "neutrino"]],
+    ["tau", "electron", ["electron", "muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["tau", "muon", ["muon", "muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_tau", "anti_muon", ["anti_muon", "anti_muon", "alpha_neutrino", "alpha_neutrino"]],
   ]
   for reaction in reactions:
     _new_board()
@@ -631,12 +631,12 @@ func _muons_and_mass_speeds() -> void:
 
 func _neutrino_reactions() -> void:
   var conversions := {
-    "neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
+    "alpha_neutrino": {"electron": ["positron"], "positron": ["electron"], "up_g": ["down_g"], "down_b": ["up_b"],
       "muon": ["anti_muon"], "anti_muon": ["muon"], "tau": ["anti_tau"], "anti_tau": ["tau"],
       "top_g": ["bottom_g"], "bottom_b": ["top_b"], "proton": ["neutron"], "neutron": ["proton"],
       "delta_plus": ["delta_minus"], "delta_minus": ["delta_plus"],
       "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"]},
-    "anti_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["tau"], "anti_muon": ["anti_tau"],
+    "beta_neutrino": {"electron": ["muon"], "positron": ["anti_muon"], "muon": ["tau"], "anti_muon": ["anti_tau"],
       "tau": ["electron"], "anti_tau": ["positron"], "top_r": ["top_g"], "bottom_b": ["bottom_r"],
       "up_r": ["up_g"], "up_g": ["up_b"], "down_b": ["down_r"], "pion_plus": ["pion_minus"], "pion_minus": ["pion_plus"],
       "proton": ["delta_plus"], "neutron": ["delta_minus"], "delta_plus": ["proton"], "delta_minus": ["neutron"]},
@@ -676,20 +676,20 @@ func _neutrino_momentum() -> void:
   # Use direct contacts so the test isolates reaction momentum from W fields
   # and from the collision time or hitbox geometry.
   var conversions := [
-    ["neutrino", "electron", "positron", 0.8],
-    ["anti_neutrino", "electron", "muon", 0.8],
-    ["anti_neutrino", "muon", "tau", 0.8],
-    ["anti_neutrino", "tau", "electron", 0.8],
-    ["neutrino", "top_r", "bottom_r", 0.8],
-    ["neutrino", "up_r", "down_r", 0.8],
-    ["anti_neutrino", "up_r", "up_g", 0.8],
-    ["neutrino", "proton", "neutron", 0.4],
-    ["neutrino", "delta_plus", "delta_minus", 0.4],
-    ["neutrino", "delta_minus", "delta_plus", 0.4],
-    ["anti_neutrino", "proton", "delta_plus", 0.4],
-    ["anti_neutrino", "neutron", "delta_minus", 0.4],
-    ["neutrino", "w_plus", "w_minus", 0.4],
-    ["anti_neutrino", "w_minus", "z_boson", 0.4],
+    ["alpha_neutrino", "electron", "positron", 0.8],
+    ["beta_neutrino", "electron", "muon", 0.8],
+    ["beta_neutrino", "muon", "tau", 0.8],
+    ["beta_neutrino", "tau", "electron", 0.8],
+    ["alpha_neutrino", "top_r", "bottom_r", 0.8],
+    ["alpha_neutrino", "up_r", "down_r", 0.8],
+    ["beta_neutrino", "up_r", "up_g", 0.8],
+    ["alpha_neutrino", "proton", "neutron", 0.4],
+    ["alpha_neutrino", "delta_plus", "delta_minus", 0.4],
+    ["alpha_neutrino", "delta_minus", "delta_plus", 0.4],
+    ["beta_neutrino", "proton", "delta_plus", 0.4],
+    ["beta_neutrino", "neutron", "delta_minus", 0.4],
+    ["alpha_neutrino", "w_plus", "w_minus", 0.4],
+    ["beta_neutrino", "w_minus", "z_boson", 0.4],
   ]
   for spec in conversions:
     for reverse in [false, true]:
@@ -713,7 +713,7 @@ func _neutrino_momentum() -> void:
           "%s + %s should retain the target velocity subject to the product speed cap." % [spec[0], spec[1]])
 
   _new_board()
-  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var neutrino := _particle("alpha_neutrino", Vector2.LEFT)
   var electron := _particle("electron", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation()
   var products := sim._particles()
@@ -722,7 +722,7 @@ func _neutrino_momentum() -> void:
     "A neutrino cannot impart motion to a stationary target.")
 
 func _conversion_building_state() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino"]:
     _new_board()
     var glass := _device("glass", Vector2.ZERO)
     _particle("electron", Vector2.LEFT)
@@ -732,7 +732,7 @@ func _conversion_building_state() -> void:
     sim.step_simulation(1.75)
     forecast.shadow.step_simulation(1.75)
     var products := sim._particles()
-    _check(products.size() == 1 and products[0].level_particle_name() == ("positron" if name == "neutrino" else "muon")
+    _check(products.size() == 1 and products[0].level_particle_name() == ("positron" if name == "alpha_neutrino" else "muon")
       and is_equal_approx(products[0].speed, 1.0) and _at(products[0], Vector2.RIGHT),
       "A transformation in glass must finish the original delay and resume at the original speed.")
     _check(forecast.shadow._particles().size() == 1 and _at(forecast.shadow._particles()[0], Vector2.RIGHT),
@@ -747,7 +747,7 @@ func _conversion_building_state() -> void:
   var heading := electron.direction
   var exit := electron.magnetic_exit
   var state := sim._motion_state(electron)
-  var neutrino := _particle("neutrino", Vector2.DOWN)
+  var neutrino := _particle("alpha_neutrino", Vector2.DOWN)
   var contact := {"at": at, "at_a": at, "at_b": at, "time": 0.0,
     "velocity_a": Vector2.UP * 1.5, "velocity_b": electron.travel_vector().normalized(),
     "leg_b": {"from": at, "start": 0.0, "state": state}}
@@ -759,7 +759,7 @@ func _conversion_building_state() -> void:
   _check(product.direction == exit and product.magnetic_exit.is_zero_approx(), "The converted particle should complete the turn once.")
 
 func _pair_products() -> void:
-  for reaction in [["electron", "positron", "photon"], ["neutrino", "neutrino", "anti_neutrino"], ["anti_neutrino", "anti_neutrino", "neutrino"], ["neutrino", "anti_neutrino", "photon"]]:
+  for reaction in [["electron", "positron", "photon"], ["alpha_neutrino", "alpha_neutrino", "beta_neutrino"], ["beta_neutrino", "beta_neutrino", "alpha_neutrino"], ["alpha_neutrino", "beta_neutrino", "photon"]]:
     for head_on in [false, true]:
       _new_board()
       var first := _particle(reaction[0], Vector2.LEFT)
@@ -779,8 +779,8 @@ func _pair_products() -> void:
         _check(products[0].direction == -products[1].direction and is_zero_approx(products[0].direction.x), "Head-on reactions should fire perpendicular to the collision axis.")
 
   _new_board()
-  var a := _particle("neutrino", Vector2.ZERO)
-  var b := _particle("neutrino", Vector2.ZERO, Vector2.ONE)
+  var a := _particle("alpha_neutrino", Vector2.ZERO)
+  var b := _particle("alpha_neutrino", Vector2.ZERO, Vector2.ONE)
   var diagonal := Vector2.ONE.normalized()
   var contact := {"at": Vector2.ZERO, "velocity_a": Vector2.RIGHT * 0.75, "velocity_b": diagonal * 0.25}
   _check(sim._combined_momentum(a, b, contact).is_zero_approx(), "Two neutrinos have zero combined reaction momentum.")
@@ -814,7 +814,7 @@ func _pair_products() -> void:
     "Even a high-momentum collision should produce opposite perpendicular photons at light speed.")
 
 func _reflectors_and_neutrino_holders() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino"]:
     _new_board()
     var particle := _particle(name, Vector2.LEFT * 2.0)
     var gate = _device("gate", Vector2.LEFT)
@@ -829,7 +829,7 @@ func _reflectors_and_neutrino_holders() -> void:
     _particle("electron", Vector2.RIGHT * 3.0, Vector2.LEFT)
     sim.step_simulation()
     var products := sim._particles().filter(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.PHOTON)
-    var result := "muon" if name == "anti_neutrino" else "positron"
+    var result := "muon" if name == "beta_neutrino" else "positron"
     _check(holder.held_particle == null and products.size() == 1 and products[0].level_particle_name() == result and products[0].direction == Vector2.LEFT, "A reaction should release the holder and its product.")
   for name in ["photon", "pion_zero", "neutron", "electron", "pion_plus", "proton"]:
     for side in [Vector2.UP, Vector2.DOWN, Vector2.RIGHT]:
@@ -861,7 +861,7 @@ func _reflectors_and_neutrino_holders() -> void:
     _check(not neutral.is_queued_for_deletion() and neutral.direction.is_equal_approx(Vector2.RIGHT)
       and neutral.motion_position().distance_to(Vector2.RIGHT * CELL) < 0.01,
       "%s should turn 90 degrees through the mirror centre, staying on the lane." % name)
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino"]:
     _new_board()
     _device("reflector", Vector2.ZERO, {"orientation": 1})
     var neutrino := _particle(name, Vector2.UP * 2.0, Vector2.DOWN)
@@ -1018,7 +1018,7 @@ func _z_boson_bounces() -> void:
   sim.step_simulation(6.0)
   _check(_at(z, Vector2.RIGHT) and not gate.gate_open, "A Z boson should pass through an open gate.")
 
-  for name in ["electron", "proton", "photon", "neutrino", "z_boson"]:
+  for name in ["electron", "proton", "photon", "alpha_neutrino", "z_boson"]:
     _new_board()
     z = _particle("z_boson", Vector2.RIGHT, Vector2.LEFT)
     var incoming := _particle(name, Vector2.LEFT)
@@ -1143,14 +1143,14 @@ func _w_boson_fields() -> void:
     _check(sim._particles().size() == 2 and boson.trapped_by == gluon and _at(gluon, Vector2.ZERO),
       name + " should be caught by a gluon without moving the gluon via its field.")
 
-    for neutrino_name in ["neutrino", "anti_neutrino"]:
+    for neutrino_name in ["alpha_neutrino", "beta_neutrino"]:
       _new_board()
       _particle(name, Vector2.ZERO)
       var neutrino := _particle(neutrino_name, Vector2.RIGHT, Vector2.LEFT)
       sim.step_simulation()
       var products := sim._particles()
       var flipped := "w_minus" if name == "w_plus" else "w_plus"
-      var expected := flipped if neutrino_name == "neutrino" else "z_boson"
+      var expected := flipped if neutrino_name == "alpha_neutrino" else "z_boson"
       _check(products.size() == 1 and products[0].level_particle_name() == expected,
         "%s should convert %s to %s." % [neutrino_name, name, expected])
       if products.size() == 1:
@@ -1192,7 +1192,7 @@ func _gluon_buildings() -> void:
   gluon = _particle("gluon", Vector2.LEFT) as BOSON
   sim.step_simulation(2.0 / 1.5)
   _check(_at(gluon, Vector2(1, -1)) and gluon.trail_points.size() == 4, "A pusher should shift the tip and leave both bends in the trail.")
-  var probe := _particle("neutrino", Vector2(10, 10))
+  var probe := _particle("alpha_neutrino", Vector2(10, 10))
   _check(not gluon.sweep_trail(probe, Vector2(0.0, -0.5) * CELL, Vector2.ZERO).is_empty()
     and gluon.sweep_trail(probe, Vector2(-0.55, -0.7) * CELL, Vector2.ZERO).is_empty(), "Only the actual bent gluon trail should trap particles.")
 
@@ -1471,7 +1471,7 @@ func _emitter_periods() -> void:
     _check(sim._particles().size() == roundi(6.0 / period), "Unexpected number of emissions at period %s." % period)
 
 func _neutrino_detectors() -> void:
-  for name in ["neutrino", "anti_neutrino"]:
+  for name in ["alpha_neutrino", "beta_neutrino"]:
     _new_board()
     var rejecting := _device("detector", Vector2.LEFT, {"accepted": ["photon"] as Array[String]})
     var accepting := _device("detector", Vector2.RIGHT, {"accepted": [name] as Array[String]})
@@ -1813,8 +1813,8 @@ func _reaction_exit_momentum() -> void:
         "Heavy quark decay should use the momentum triangle at standard speeds.")
 
 func _third_generation_and_higgs() -> void:
-  var decays := [["tau", ["muon", "neutrino", "neutrino"]],
-    ["anti_tau", ["anti_muon", "anti_neutrino", "anti_neutrino"]]]
+  var decays := [["tau", ["muon", "alpha_neutrino", "alpha_neutrino"]],
+    ["anti_tau", ["anti_muon", "beta_neutrino", "beta_neutrino"]]]
   for colour in ["r", "g", "b"]:
     decays.append(["top_" + colour, ["positron", "up_" + colour]])
     decays.append(["bottom_" + colour, ["down_" + colour, "electron"]])
@@ -1844,7 +1844,7 @@ func _third_generation_and_higgs() -> void:
   _new_board()
   var heavy := _particle("top_g", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation(2)
-  _particle("neutrino", Vector2.LEFT)
+  _particle("alpha_neutrino", Vector2.LEFT)
   sim.step_simulation(1)
   var converted := sim._particles()
   _check(converted.size() == 1 and converted[0].level_particle_name() == "bottom_g" and absf(converted[0].decay_remaining - 2.0) < 0.00001,
@@ -1872,7 +1872,7 @@ func _third_generation_and_higgs() -> void:
   var tau := _particle("tau", Vector2.ZERO, Vector2.ZERO, 0.0)
   sim.step_simulation(6)
   _check(not tau.is_queued_for_deletion() and is_equal_approx(tau.decay_remaining, 5.0), "Higgs fields pause decay indefinitely.")
-  var neutrino := _particle("neutrino", Vector2.LEFT)
+  var neutrino := _particle("alpha_neutrino", Vector2.LEFT)
   sim.step_simulation(2)
   _check(not higgs.is_queued_for_deletion() and not neutrino.is_queued_for_deletion() and not tau.is_queued_for_deletion(),
     "Neither a Higgs nor its protected particles may be transmuted by neutrinos.")

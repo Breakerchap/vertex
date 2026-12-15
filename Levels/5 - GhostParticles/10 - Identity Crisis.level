@@ -8,7 +8,7 @@ star_medal: {any: period=4.0; cost: 190; no_buildings: holder};
 
 emitter: {x=0, y=0, N, [muon], period=4.0, fixed=pr}
 
-emitter: {x=6, y=0, NW, [neutrino, anti_neutrino], period=1.5, fixed=pr}
+emitter: {x=6, y=0, NW, [alpha_neutrino, beta_neutrino], period=1.5, fixed=pr}
 detector: {x=6, y=6, [positron], fixed=p}
 
 

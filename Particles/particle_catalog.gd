@@ -14,8 +14,8 @@ const SCENES := {
   "bottom_g": preload("res://Particles/Types/bottom_g.tscn"),
   "bottom_b": preload("res://Particles/Types/bottom_b.tscn"),
   "higgs": preload("res://Particles/Types/higgs.tscn"),
-  "neutrino": preload("res://Particles/Types/neutrino.tscn"),
-  "anti_neutrino": preload("res://Particles/Types/anti_neutrino.tscn"),
+  "alpha_neutrino": preload("res://Particles/Types/alpha_neutrino.tscn"),
+  "beta_neutrino": preload("res://Particles/Types/beta_neutrino.tscn"),
   "photon": preload("res://Particles/Types/photon.tscn"),
   "gluon": preload("res://Particles/Types/gluon.tscn"),
   "z_boson": preload("res://Particles/Types/z_boson.tscn"),
@@ -58,8 +58,8 @@ const TYPES := {
   "bottom_g": [Particle.Flavour.BOTTOM, false, Particle.ColourCharge.GREEN, "bottom"],
   "bottom_b": [Particle.Flavour.BOTTOM, false, Particle.ColourCharge.BLUE, "bottom"],
   "higgs": [Particle.Flavour.HIGGS, false, Particle.ColourCharge.NONE, ""],
-  "neutrino": [Particle.Flavour.NEUTRINO, false, Particle.ColourCharge.NONE, ""],
-  "anti_neutrino": [Particle.Flavour.NEUTRINO, true, Particle.ColourCharge.NONE, ""],
+  "alpha_neutrino": [Particle.Flavour.NEUTRINO, false, Particle.ColourCharge.NONE, ""],
+  "beta_neutrino": [Particle.Flavour.NEUTRINO, true, Particle.ColourCharge.NONE, ""],
   "photon": [Particle.Flavour.PHOTON, false, Particle.ColourCharge.NONE, ""],
   "gluon": [Particle.Flavour.GLUON, false, Particle.ColourCharge.NONE, ""],
   "z_boson": [Particle.Flavour.Z_BOSON, false, Particle.ColourCharge.NONE, ""],
@@ -80,18 +80,27 @@ const TYPES := {
   "delta_plus": [Particle.Flavour.DELTA_PLUS, false, Particle.ColourCharge.NONE, ""],
 }
 
-const SYMBOLS := {"z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
+const SYMBOLS := {"alpha_neutrino": "Alpha neutrino", "beta_neutrino": "Beta neutrino", "z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
   "w_plus": "W⁺ boson", "w_minus": "W⁻ boson", "higgs": "Higgs boson", "tau": "Tau", "anti_tau": "Antitau"}
 
 const QUARK_FAMILIES := ["up", "down", "top", "bottom"]
 
 static func current_name(particle: String) -> String:
-  return "photon" if particle in ["photon_r", "photon_g", "photon_b"] else particle
+  match particle:
+    "neutrino": return "alpha_neutrino"
+    "anti_neutrino": return "beta_neutrino"
+    "photon_r", "photon_g", "photon_b": return "photon"
+  return particle
 
 static func current_expression(expression: String) -> String:
   var retired_colour := RegEx.new()
   retired_colour.compile("(?i)\\bphoton_[rgb]\\b")
-  return retired_colour.sub(expression, "photon", true)
+  var result := retired_colour.sub(expression, "photon", true)
+  var retired_neutrino := RegEx.new()
+  retired_neutrino.compile("(?i)\\banti_neutrino\\b")
+  result = retired_neutrino.sub(result, "beta_neutrino", true)
+  retired_neutrino.compile("(?i)\\bneutrino\\b")
+  return retired_neutrino.sub(result, "alpha_neutrino", true)
 
 static func emission_name(particle: String) -> String:
   return particle + "_r" if particle in QUARK_FAMILIES else current_name(particle)
@@ -103,6 +112,7 @@ static func family(particle: String) -> String:
   return TYPES[particle][3] if TYPES.has(particle) else ""
 
 static func detection_keys(particle: String) -> Array[String]:
+  particle = current_name(particle)
   var base := family(particle)
   return [particle] if base.is_empty() else [particle, base]
 
@@ -117,6 +127,7 @@ static func record_detection(counts: Dictionary, particle: String, detector_id :
       counts[key + suffix] = int(counts.get(key + suffix, 0)) + 1
 
 static func label(particle: String) -> String:
+  particle = current_name(particle)
   if particle in QUARK_FAMILIES: return "%s (any colour)" % particle.capitalize()
   var base := family(particle)
   if base.is_empty(): return SYMBOLS.get(particle, particle.capitalize())

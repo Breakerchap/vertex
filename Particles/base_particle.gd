@@ -159,7 +159,7 @@ func level_particle_name() -> String:
     Flavour.ELECTRON: return "positron" if isAnti else "electron"
     Flavour.MUON: return "anti_muon" if isAnti else "muon"
     Flavour.TAU: return "anti_tau" if isAnti else "tau"
-    Flavour.NEUTRINO: return "anti_neutrino" if isAnti else "neutrino"
+    Flavour.NEUTRINO: return "beta_neutrino" if isAnti else "alpha_neutrino"
     Flavour.PHOTON: return "photon"
     Flavour.UP, Flavour.DOWN, Flavour.TOP, Flavour.BOTTOM:
       var name: String = {Flavour.UP: "up", Flavour.DOWN: "down", Flavour.TOP: "top", Flavour.BOTTOM: "bottom"}[flavour]
