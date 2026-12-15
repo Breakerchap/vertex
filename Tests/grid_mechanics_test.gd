@@ -630,7 +630,9 @@ func _muons_and_mass_speeds() -> void:
       names.append(particle.level_particle_name())
       _check(is_equal_approx(particle.speed, particle.standard_speed()), "Ordinary muon reaction products should move at their standard mass-based speeds.")
     names.sort()
-    _check(names == reaction[2], "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
+    var expected_names: Array = reaction[2].duplicate()
+    expected_names.sort()
+    _check(names == expected_names, "Incorrect products for %s + %s: %s" % [reaction[0], reaction[1], names])
     sim.step_simulation(0.1)
     _check(sim._particles().size() == reaction[2].size(), "Reaction products should separate without immediately colliding.")
 
@@ -1522,9 +1524,13 @@ func _neutrino_detectors() -> void:
       "%s should bypass rejecting detectors and be consumed by an accepting detector in live and forecast runs." % name)
     forecast.dispose()
 
-func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int, bottoms: int, context: String) -> void:
+func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int, bottoms: int, context: String,
+    expected_colours: Array[int] = [1, 2, 3]) -> void:
   var baryon_names := ["delta_minus", "neutron", "proton", "delta_plus"]
-  var expected: Array[String] = [baryon_names[ups]]
+  var pion_names := ["pion_minus", "pion_zero", "pion_plus"]
+  var expected_name: String = pion_names[ups] if expected_colours.size() == 2 else baryon_names[ups]
+  var expected_speed := 1.0 if expected_colours.size() == 2 else 0.5
+  var expected: Array[String] = [expected_name]
   for i in range(tops): expected.append("positron")
   for i in range(bottoms): expected.append("electron")
   expected.sort()
@@ -1536,8 +1542,8 @@ func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int
       leptons.append(product)
       _check(is_equal_approx(product.speed, 1.0), context + ": emitted leptons must travel at their standard speed.")
     else:
-      _check(product.level_particle_name() == baryon_names[ups] and product.constituents.size() == 3,
-        context + ": the baryon must have three light constituents.")
+      _check(product.level_particle_name() == expected_name and product.constituents.size() == expected_colours.size(),
+        context + ": the hadron must have the expected number of light constituents.")
       var colours: Array[int] = []
       var up_count := 0
       for quark in product.constituents:
@@ -1545,9 +1551,9 @@ func _check_heavy_fusion_products(board: ParticleSimulation, ups: int, tops: int
         if quark.x == Particle.Flavour.UP: up_count += 1
         colours.append(quark.y)
       colours.sort()
-      _check(colours == [1, 2, 3] and up_count == ups and product.decay_remaining < 0.0,
-        context + ": baryon must be stable with the original three colours and correct flavour count.")
-      _check(is_equal_approx(product.speed, 0.5) or is_zero_approx(product.speed), context + ": baryon must retain the normal fusion speed.")
+      _check(colours == expected_colours and up_count == ups and product.decay_remaining < 0.0,
+        context + ": the hadron must be stable with its original colours and correct flavour count.")
+      _check(is_equal_approx(product.speed, expected_speed) or is_zero_approx(product.speed), context + ": the hadron must retain the normal fusion speed.")
   names.sort()
   _check(names == expected, context + ": wrong fusion products: " + str(names))
   for i in range(leptons.size()):
@@ -1615,8 +1621,8 @@ func _heavy_baryon_fusion() -> void:
   _particle("up_g", Vector2.ZERO, Vector2.LEFT)
   _particle("down_r", Vector2.ZERO, Vector2.UP)
   sim.step_simulation(0.1)
-  _check(sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON and p.mass < 4.0),
-    "A duplicate colour must not form a baryon or release a heavy-quark lepton.")
+  _check(sim._particles().all(func(p: Particle) -> bool: return p.mass < 4.0),
+    "A duplicate colour must not form a baryon; valid two-colour pion fusion is still allowed.")
 
   _new_board()
   _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1627,59 +1633,74 @@ func _heavy_baryon_fusion() -> void:
   _check(sim._particles().size() == 4 and sim._particles().all(func(p: Particle) -> bool: return p.flavour != Particle.Flavour.ELECTRON),
     "Higgs fields must suppress heavy-quark baryon fusion.")
 
-func _heavy_quark_exchange() -> void:
-  var reactions := [["top", "down", "bottom", "up"],
-    ["bottom", "up", "top", "down"], ["top", "bottom", "bottom", "top"],
-    ["down", "top", "up", "bottom"], ["up", "bottom", "down", "top"],
-    ["bottom", "top", "top", "bottom"]]
-  for reaction in reactions:
-    for left_colour in ["_r", "_g", "_b"]:
-      for right_colour in ["_r", "_g", "_b"]:
-        _new_board()
-        var a := _particle(reaction[0] + left_colour, Vector2.LEFT)
-        var b := _particle(reaction[1] + right_colour, Vector2.RIGHT, Vector2.LEFT)
-        if a.decay_remaining >= 0.0: a.decay_remaining = 3.5
-        if b.decay_remaining >= 0.0: b.decay_remaining = 4.5
-        var remaining_a := a.decay_remaining
-        var remaining_b := b.decay_remaining
-        var forecast := FORECAST.new(sim, [])
-        sim.step_simulation(2.0)
-        forecast.shadow.step_simulation(2.0)
-        var expected_a: String = (reaction[0] if left_colour == right_colour else reaction[2]) + left_colour
-        var expected_b: String = (reaction[1] if left_colour == right_colour else reaction[3]) + right_colour
-        for board in [sim, forecast.shadow]:
-          var products: Array[Particle] = board._particles()
-          _check(products.size() == 2, "Quark exchange must retain exactly two quarks.")
-          if products.size() != 2: continue
-          var first: Particle = products[0]
-          var second: Particle = products[1]
-          _check(first.level_particle_name() == expected_a and second.level_particle_name() == expected_b,
-            "Heavy quarks must exchange flavours only across different colours.")
-          _check(first.direction == Vector2.RIGHT and second.direction == Vector2.LEFT and _at(first, Vector2.RIGHT) and _at(second, Vector2.LEFT),
-            "Exchange must preserve each quark's trajectory without bouncing or repeating while overlapping.")
-          _check(is_equal_approx(first.speed, 1.0) and is_equal_approx(second.speed, 1.0), "Exchange must preserve both speeds.")
-          _check(is_equal_approx(first.decay_remaining, maxf(-1.0, remaining_a - 2.0))
-            and is_equal_approx(second.decay_remaining, maxf(-1.0, remaining_b - 2.0)),
-            "Exchange must preserve independent decay timers and stable light quarks.")
-        forecast.dispose()
+func _heavy_quark_pion_fusion() -> void:
+  # Every ordered pair involving at least one heavy quark, across every
+  # colour combination. Forecasts must agree with the chronological solver.
+  var flavours := ["up", "down", "top", "bottom"]
+  var colours := ["_r", "_g", "_b"]
+  for left in flavours:
+    for right in flavours:
+      if left in ["up", "down"] and right in ["up", "down"]: continue
+      var pair := [left, right]
+      var tops := pair.count("top")
+      var bottoms := pair.count("bottom")
+      var ups := pair.count("up") + tops
+      for i in range(colours.size()):
+        for j in range(colours.size()):
+          _new_board()
+          var left_name: String = left + colours[i]
+          var right_name: String = right + colours[j]
+          var a := _particle(left_name, Vector2.LEFT)
+          var b := _particle(right_name, Vector2.RIGHT, Vector2.LEFT)
+          # Fusion must trigger before the normal decay timer expires.
+          if a.decay_remaining >= 0.0: a.decay_remaining = 3.5
+          if b.decay_remaining >= 0.0: b.decay_remaining = 4.5
+          var remaining_a := a.decay_remaining
+          var remaining_b := b.decay_remaining
+          var forecast := FORECAST.new(sim, [])
+          sim.step_simulation(1.0)
+          forecast.shadow.step_simulation(1.0)
+          for board in [sim, forecast.shadow]:
+            if i == j:
+              var products: Array[Particle] = board._particles()
+              _check(products.size() == 2, "Same-colour heavy quarks must pass through without fusing.")
+              if products.size() != 2: continue
+              var first: Particle = products[0]
+              var second: Particle = products[1]
+              _check(first.level_particle_name() == left_name and second.level_particle_name() == right_name
+                and first.direction == Vector2.RIGHT and second.direction == Vector2.LEFT
+                and _at(first, Vector2.ZERO) and _at(second, Vector2.ZERO),
+                "Same-colour quarks must preserve flavour and cross without changing direction.")
+              _check(is_equal_approx(first.speed, 1.0) and is_equal_approx(second.speed, 1.0)
+                and is_equal_approx(first.decay_remaining, maxf(-1.0, remaining_a - 1.0))
+                and is_equal_approx(second.decay_remaining, maxf(-1.0, remaining_b - 1.0)),
+                "Passing quarks must preserve speed and their independent countdowns.")
+            else:
+              var pair_colours: Array[int] = [i + 1, j + 1]
+              pair_colours.sort()
+              _check_heavy_fusion_products(board, ups, tops, bottoms, left_name + " + " + right_name, pair_colours)
+          if i != j:
+            _check(a.is_queued_for_deletion() and b.is_queued_for_deletion(), "Both reactants must be consumed in a single fusion.")
+          forecast.dispose()
 
-  for pair in [["top_r", "up_g"], ["bottom_b", "down_r"], ["top_g", "muon"], ["bottom_r", "anti_muon"]]:
+  # Non-quark contacts that do not support fusion still follow the mass rules.
+  for pair in [["top_g", "muon"], ["bottom_r", "anti_muon"]]:
     _new_board()
     var heavy := _particle(pair[0], Vector2.LEFT)
     var light := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation(2.0)
     _check(light.is_queued_for_deletion() and not heavy.is_queued_for_deletion() and _at(heavy, Vector2.RIGHT)
       and heavy.direction == Vector2.RIGHT and is_equal_approx(heavy.speed, 1.0),
-      "Heavy quarks must use standard unequal-mass absorption for non-exchange contacts.")
+      "Heavy quarks must use standard unequal-mass absorption for non-fusing contacts.")
 
-  for pair in [["top_r", "top_g"], ["bottom_r", "bottom_b"], ["top_g", "pion_zero"], ["bottom_b", "tau"]]:
+  for pair in [["top_g", "pion_zero"], ["bottom_b", "tau"]]:
     _new_board()
     var a := _particle(pair[0], Vector2.LEFT)
     var b := _particle(pair[1], Vector2.RIGHT, Vector2.LEFT)
     sim.step_simulation(2.0)
     _check(not a.is_queued_for_deletion() and not b.is_queued_for_deletion() and sim._particles().size() == 2
       and a.direction == Vector2.LEFT and b.direction == Vector2.RIGHT,
-      "Non-exchanging mass-three particles must use the normal equal-mass bounce.")
+      "Non-fusing mass-three particles must use the normal equal-mass bounce.")
 
   _new_board()
   _particle("higgs", Vector2.ZERO, Vector2.ZERO, 0.0)
@@ -1687,7 +1708,7 @@ func _heavy_quark_exchange() -> void:
   var down := _particle("down_g", Vector2.RIGHT, Vector2.LEFT)
   sim.step_simulation(2.0)
   _check(not top.is_queued_for_deletion() and not down.is_queued_for_deletion() and _at(top, Vector2.ZERO) and _at(down, Vector2.ZERO)
-    and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark exchange and pause decay.")
+    and is_equal_approx(top.decay_remaining, 5.0), "Higgs fields must suppress quark fusion and pause decay.")
 
 func _check_neutrino_rays(products: Array[Particle], forward: Vector2, context: String) -> void:
   var rays: Array[Particle] = []
@@ -1869,7 +1890,9 @@ func _third_generation_and_higgs() -> void:
     for product in forecast.shadow._particles(): predicted.append(product.level_particle_name())
     names.sort()
     predicted.sort()
-    _check(names == spec[1] and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts: " + spec[0])
+    var expected_names: Array = spec[1].duplicate()
+    expected_names.sort()
+    _check(names == expected_names and predicted == names, "Decay must produce the specified products at five ticks, including in forecasts: " + spec[0])
     for product in sim._particles():
       _check(is_equal_approx(product.speed, product.standard_speed()) and not product.direction.is_zero_approx(),
         "Decay products must launch at their standard speeds.")
@@ -1965,7 +1988,7 @@ func _run() -> void:
   _mass_and_split()
   _elastic_bounce()
   _muons_and_mass_speeds()
-  _heavy_quark_exchange()
+  _heavy_quark_pion_fusion()
   _heavy_baryon_fusion()
   _decay_neutrino_directions()
   _reaction_exit_momentum()

@@ -7,7 +7,7 @@ Emitters and reaction products instantiate these scenes through `particle_catalo
 ## Third generation and Higgs fields
 
 - Tau and antitau have mass 3, speed 1 and a five-grid-tick lifetime.
-- Top and bottom quarks have mass 3, speed 1 and a five-grid-tick lifetime. All three colour charges are available. They pass through quarks of their own colour and cannot form pions; they can complete ordinary baryons by decaying during fusion. Different-colour quarks of opposite up/down type exchange flavour if at least one is heavy (see below). All other collisions use the ordinary mass rules: equal masses bounce; the lighter particle is consumed when masses differ, leaving the heavier particle's motion unchanged.
+- Top and bottom quarks have mass 3, speed 1 and a five-grid-tick lifetime. All three colour charges are available. They pass through quarks of their own colour and fuse with different-colour quarks, decaying into their light counterparts during fusion and emitting one charged lepton per heavy quark (see below). All other collisions use the ordinary mass rules: equal masses bounce; the lighter particle is consumed when masses differ, leaving the heavier particle's motion unchanged.
 - The Higgs has mass 5 and speed 0.5. Its circular field is three tiles across. Moving particles inside travel at 0.5 tiles per tick (including photons, neutrinos and gluon tips); stationary, held and glass-delayed particles remain stationary. Intrinsic speed is preserved. Field membership is sampled at internal simulation-update resolution, including during motion and contact checks; overlapping fields do not stack.
 - Particle-particle reactions, reflections, W forces and gluon captures are suppressed inside the field, except for direct neutrino-Higgs conversions. Captives entering a field are released. The Higgs passes through all other particles. Building interactions remain normal.
 - Decay counts elapsed grid time, including while held or delayed by glass, but pauses in the Higgs field. New unstable particles start at five ticks; transmutation of an unstable particle into another unstable particle preserves its remaining lifetime. Decay creates fresh products.
@@ -34,22 +34,18 @@ Tau decay sends the muon forward and the two neutrinos in opposite directions ex
 
 Special particle interactions take precedence over the standard mass rules.
 
-### Heavy quark flavour exchange
+### Heavy-quark fusion
 
-For different-colour quarks:
+Any two quarks of distinct colours form a pion. A top contributes an up constituent and emits a positron; a bottom contributes a down constituent and emits an electron. The decay and fusion happen in the same contact, regardless of the remaining decay timer.
 
 | | Up | Down | Top | Bottom |
 |---|---|---|---|---|
-| Up | π⁺ | π⁰ | Standard | Exchange |
-| Down | π⁰ | π⁻ | Exchange | Standard |
-| Top | Standard | Exchange | Standard | Exchange |
-| Bottom | Exchange | Standard | Exchange | Standard |
+| Up | π⁺ | π⁰ | π⁺ + e⁺ | π⁰ + e⁻ |
+| Down | π⁰ | π⁻ | π⁰ + e⁺ | π⁻ + e⁻ |
+| Top | π⁺ + e⁺ | π⁰ + e⁺ | π⁺ + 2e⁺ | π⁰ + e⁺ + e⁻ |
+| Bottom | π⁰ + e⁻ | π⁻ + e⁻ | π⁰ + e⁺ + e⁻ | π⁻ + 2e⁻ |
 
-For the three exchange reactions, both particles switch between up-type and down-type within their original generation: top + down → bottom + up; bottom + up → top + down; top + bottom → bottom + top. Each retains its colour, motion and remaining decay time. Products pass through each other without triggering another exchange during the same contact. Same-colour quarks pass through unchanged. The Higgs field suppresses exchange like other reactions.
-
-### Heavy-quark baryon fusion
-
-Three quarks with distinct red, green and blue colours may form a baryon, including any mixture of up, down, top and bottom. A top becomes an up and emits a positron; a bottom becomes a down and emits an electron. For example, top + up + down → proton + positron, and bottom + bottom + down → delta minus + 2 electrons. A heavy quark can also complete a pion of the other two colours. Three-quark fusion takes precedence over pairwise flavour exchange at a simultaneous contact; heavy-quark pairs otherwise retain their existing rules and do not form pions. The baryon keeps only light constituents and follows the existing fusion momentum rule. Emitted leptons travel at one tile per tick on distinct perpendicular rays, with a third lepton travelling backwards if needed. Balanced fusion uses the collision axis, or east if that axis is zero.
+Same-colour quarks pass through each other unchanged. Three quarks with distinct red, green and blue colours form a baryon, and an existing pion can fuse with a third quark of its missing colour. Each heavy quark emits the same decay lepton as in pion fusion. Simultaneous three-colour fusion takes precedence over a two-quark contact. The hadron retains the original colours and only stable light constituents, following the normal fusion momentum rule. Emitted leptons travel at one tile per tick along distinct perpendicular rays (a third lepton travels backwards). Balanced fusion uses the collision axis, or east if it is zero. All fusion reactions are suppressed in Higgs fields.
 
 ### Charged leptons
 

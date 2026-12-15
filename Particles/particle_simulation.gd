@@ -1247,9 +1247,9 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       redirected[a] = contact.time
       redirected[b] = contact.time
       continue
-    # A three-colour baryon contact takes priority over a two-quark
-    # exchange, regardless of which of its pairs was processed first.
-    if _can_bind(a, b) or _distinct_quarks(a, b):
+    # A simultaneous three-colour contact takes priority over two-quark
+    # pion fusion, regardless of which pair is processed first.
+    if _can_bind(a, b):
       var participants: Array[Particle] = [a, b]
       var momentum := _combined_momentum(a, b, contact)
       if not pulled and _distinct_quarks(a, b) and paths.has(a) and paths.has(b):
@@ -1261,15 +1261,10 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
             participants.append(c)
             momentum += _momentum_mass(c) * _leg_velocity(leg)
             break
-      # Heavy quarks can complete a baryon, but never create a pion by
-      # themselves. Without a third colour, keep the existing pair rules.
-      if participants.size() == 3 or _can_bind(a, b):
-        _bind_quarks(participants, contact.at, momentum, _reaction_axis(contact))
-        for participant in participants: redirected[participant] = contact.time
-        continue
-    if _quark_exchange(a, b, contact, redirected):
-      redirected[a] = contact.time
-      redirected[b] = contact.time
+      # Heavy quarks decay within the fusion itself: no intermediate
+      # free quarks or additional collision are needed.
+      _bind_quarks(participants, contact.at, momentum, _reaction_axis(contact))
+      for participant in participants: redirected[participant] = contact.time
       continue
     if a.mass == b.mass:
       _bounce(a, b, contact)
@@ -1305,39 +1300,6 @@ func _passes_through(a: Particle, b: Particle) -> bool:
     return a.is_neutrino()
   return a.flavour == Particle.Flavour.ELECTRON and b.flavour == Particle.Flavour.ELECTRON and a.isAnti == b.isAnti
 
-# Heavy quarks exchange up/down-type flavour within their own generation.
-# Same-colour pairs keep their existing collision rules.
-func _quark_exchange(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary) -> bool:
-  if not a.is_quark() or not b.is_quark() or a.colour == b.colour: return false
-  if a.is_light_quark() and b.is_light_quark(): return false
-  var a_up_type := a.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
-  var b_up_type := b.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
-  if a_up_type == b_up_type: return false
-  var first := _exchange_quark_product(a, contact.at_a, contact.velocity_a, contact.get("leg_a", {}), contact.time)
-  var second := _exchange_quark_product(b, contact.at_b, contact.velocity_b, contact.get("leg_b", {}), contact.time)
-  # The products travel through each other rather than exchanging repeatedly
-  # while their hitboxes still overlap.
-  _keep_separating(first, second)
-  redirected[first] = contact.time
-  redirected[second] = contact.time
-  particle_event.emit("fusion", contact.at)
-  return true
-
-func _exchange_quark_product(original: Particle, at: Vector2, velocity: Vector2, leg: Dictionary, time: float) -> Particle:
-  var flavour := original.flavour
-  match flavour:
-    Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
-    Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
-    Particle.Flavour.TOP: flavour = Particle.Flavour.BOTTOM
-    Particle.Flavour.BOTTOM: flavour = Particle.Flavour.TOP
-  var product := PARTICLES.instantiate(flavour, false, original.colour)
-  product.decay_remaining = original.decay_remaining
-  var released := _contact_holder(original, leg)
-  _consume(original)
-  _launch_conversion(product, at, velocity, leg, time)
-  if is_instance_valid(released): product.released_holder = released
-  return product
-
 func _distinct_quarks(a: Particle, b: Particle) -> bool:
   return a.is_quark() and b.is_quark() \
     and a.colour in QUARK_COLOURS and b.colour in QUARK_COLOURS and a.colour != b.colour
@@ -1353,7 +1315,7 @@ func _can_bind(a: Particle, b: Particle) -> bool:
     var second := b.constituents[1].y
     return first in QUARK_COLOURS and second in QUARK_COLOURS \
       and first != second and a.colour != first and a.colour != second
-  return a.is_light_quark() and b.is_light_quark() and _distinct_quarks(a, b)
+  return _distinct_quarks(a, b)
 
 func _circles_overlap(a: Particle, b: Particle) -> bool:
   # Only used to release the temporary separation exemption. A rounded
@@ -1581,7 +1543,7 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2,
     else:
       var flavour := particle.flavour
       # A heavy quark becomes its light counterpart as it binds, ejecting
-      # one charged lepton. The baryon stores only stable light constituents.
+      # one charged lepton. The hadron stores only stable light constituents.
       match flavour:
         Particle.Flavour.TOP:
           flavour = Particle.Flavour.UP
@@ -1607,7 +1569,7 @@ func _bind_quarks(participants: Array[Particle], at: Vector2, momentum: Vector2,
   var centre := _safe_reaction_centre(at)
   _launch_product(result, centre, momentum.normalized() * result.standard_speed())
   if not decay_charges.is_empty():
-    # Give the emitted leptons distinct rays perpendicular to the baryon
+    # Give the emitted leptons distinct rays perpendicular to the hadron
     # (the third travels backwards). Use the collision axis if balanced.
     var forward := momentum.normalized() if not momentum.is_zero_approx() else axis.normalized()
     if forward.is_zero_approx(): forward = Vector2.RIGHT
