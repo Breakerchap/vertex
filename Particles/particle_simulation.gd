@@ -24,6 +24,47 @@ const MAX_MOTION_EVENTS_PER_TICK := 256
 const MAX_ORDERED_EVENTS_PER_TICK := 256
 const MAGNETIC_EDGE_TOLERANCE := SimulationGrid.CELL * 0.0001
 const QUARK_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]
+const ALPHA_CONVERSIONS := {
+  Particle.Flavour.UP: Particle.Flavour.DOWN,
+  Particle.Flavour.DOWN: Particle.Flavour.UP,
+  Particle.Flavour.TOP: Particle.Flavour.BOTTOM,
+  Particle.Flavour.BOTTOM: Particle.Flavour.TOP,
+  Particle.Flavour.PROTON: Particle.Flavour.NEUTRON,
+  Particle.Flavour.NEUTRON: Particle.Flavour.PROTON,
+  Particle.Flavour.DELTA_PLUS: Particle.Flavour.DELTA_MINUS,
+  Particle.Flavour.DELTA_MINUS: Particle.Flavour.DELTA_PLUS,
+  Particle.Flavour.W_PLUS: Particle.Flavour.W_MINUS,
+  Particle.Flavour.W_MINUS: Particle.Flavour.W_PLUS,
+  Particle.Flavour.Z_BOSON: Particle.Flavour.HIGGS,
+  Particle.Flavour.HIGGS: Particle.Flavour.Z_BOSON,
+  Particle.Flavour.PION_PLUS: Particle.Flavour.PION_MINUS,
+  Particle.Flavour.PION_MINUS: Particle.Flavour.PION_PLUS,
+}
+const BETA_CONVERSIONS := {
+  Particle.Flavour.UP: Particle.Flavour.TOP,
+  Particle.Flavour.TOP: Particle.Flavour.UP,
+  Particle.Flavour.DOWN: Particle.Flavour.BOTTOM,
+  Particle.Flavour.BOTTOM: Particle.Flavour.DOWN,
+  Particle.Flavour.PROTON: Particle.Flavour.DELTA_PLUS,
+  Particle.Flavour.DELTA_PLUS: Particle.Flavour.PROTON,
+  Particle.Flavour.NEUTRON: Particle.Flavour.DELTA_MINUS,
+  Particle.Flavour.DELTA_MINUS: Particle.Flavour.NEUTRON,
+  Particle.Flavour.W_PLUS: Particle.Flavour.Z_BOSON,
+  Particle.Flavour.Z_BOSON: Particle.Flavour.W_PLUS,
+  Particle.Flavour.HIGGS: Particle.Flavour.W_MINUS,
+  Particle.Flavour.W_MINUS: Particle.Flavour.HIGGS,
+}
+const DELTA_CONVERSIONS := {
+  Particle.Flavour.PROTON: Particle.Flavour.HIGGS,
+  Particle.Flavour.HIGGS: Particle.Flavour.PROTON,
+  Particle.Flavour.NEUTRON: Particle.Flavour.Z_BOSON,
+  Particle.Flavour.Z_BOSON: Particle.Flavour.NEUTRON,
+  Particle.Flavour.DELTA_PLUS: Particle.Flavour.W_PLUS,
+  Particle.Flavour.W_PLUS: Particle.Flavour.DELTA_PLUS,
+  Particle.Flavour.DELTA_MINUS: Particle.Flavour.W_MINUS,
+  Particle.Flavour.W_MINUS: Particle.Flavour.DELTA_MINUS,
+}
+
 
 var _pending_time := 0.0
 @export var running := true:
@@ -167,10 +208,7 @@ func _simulate_tick(time: float) -> void:
   for emitter in _active_descendants("particle_emitters"):
     emitter.step_emission(time)
   var particles := _particles()
-  _higgs_centres.clear()
-  for particle in particles:
-    if particle.flavour == Particle.Flavour.HIGGS:
-      _higgs_centres.append(particle.motion_position())
+  _refresh_higgs_centres()
   _apply_w_fields(particles, time)
   # Gluon trail geometry updates on the existing substep cadence, but
   # completed pulls join the chronological contact queue. Ordinary
@@ -453,14 +491,23 @@ func _advance_ordered(time: float, obstacles: Array[Node], tiles: Dictionary, sc
         if not particle.is_queued_for_deletion(): _settle_impact(particle, hits[particle], advance, obstacles, tiles)
       remaining = maxf(0.0, remaining - advance)
 
+func _refresh_higgs_centres() -> void:
+  _higgs_centres.clear()
+  for particle in _particles():
+    if particle.flavour == Particle.Flavour.HIGGS:
+      _higgs_centres.append(particle.motion_position())
+
 func _in_higgs_field(at: Vector2) -> bool:
   for centre in _higgs_centres:
     if at.distance_squared_to(centre) <= HIGGS_BOSON.FIELD_RADIUS * HIGGS_BOSON.FIELD_RADIUS:
       return true
   return false
 
-func _higgs_contact_suppressed(a: Vector2, b: Vector2) -> bool:
-  return _in_higgs_field(a) or _in_higgs_field(b) or _in_higgs_field((a + b) * 0.5)
+func _higgs_contact_suppressed(a: Particle, b: Particle, at_a: Vector2, at_b: Vector2) -> bool:
+  # The only exception is a neutrino directly touching a Higgs.
+  if (a.flavour == Particle.Flavour.HIGGS and b.is_neutrino()) or (b.flavour == Particle.Flavour.HIGGS and a.is_neutrino()):
+    return false
+  return _in_higgs_field(at_a) or _in_higgs_field(at_b) or _in_higgs_field((at_a + at_b) * 0.5)
 
 func _age_particles(particles: Array[Particle], duration: float) -> void:
   for particle in particles:
@@ -480,11 +527,11 @@ func _expire_particles() -> bool:
           PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti),
           PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti)]
       Particle.Flavour.TOP:
-        products = [PARTICLES.instantiate(Particle.Flavour.UP, particle.isAnti, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.ELECTRON, not particle.isAnti)]
+        products = [PARTICLES.instantiate(Particle.Flavour.UP, false, particle.colour),
+          PARTICLES.instantiate(Particle.Flavour.ELECTRON, true)]
       Particle.Flavour.BOTTOM:
-        products = [PARTICLES.instantiate(Particle.Flavour.DOWN, particle.isAnti, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.ELECTRON, particle.isAnti)]
+        products = [PARTICLES.instantiate(Particle.Flavour.DOWN, false, particle.colour),
+          PARTICLES.instantiate(Particle.Flavour.ELECTRON)]
       _:
         particle.decay_remaining = -1.0
         continue
@@ -629,7 +676,7 @@ func _pull_captives(gluon: BOSON, time: float, obstacles: Array[Node]) -> Dictio
     var earliest := INF
     # Pulls and the initial alignment must obey the same solid geometry as
     # normal motion, even when a bent trail crosses an obstructed corner.
-    if particle.flavour != Particle.Flavour.NEUTRINO:
+    if not particle.is_neutrino():
       for obstacle in obstacles:
         if obstacle.is_queued_for_deletion() or not _hard_blocker(obstacle): continue
         var hit: Dictionary = obstacle.sweep(starts[i], motion, particle.world_collision_radius())
@@ -886,7 +933,7 @@ func _hard_blocker(obstacle: Node) -> bool:
   return obstacle is ParticleEmitter or obstacle.get_meta("device", "") in ["wall", "edge_wall"]
 
 func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles: Array[Node]) -> Dictionary:
-  var hits_buildings := particle.flavour != Particle.Flavour.NEUTRINO and not motion.is_zero_approx()
+  var hits_buildings := not particle.is_neutrino() and not motion.is_zero_approx()
   var z_boson := particle.flavour == Particle.Flavour.Z_BOSON
   var edge := _gluon_edge_impact(from, motion) if particle.flavour == Particle.Flavour.GLUON else {}
   while true:
@@ -902,7 +949,7 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
           continue
         particle.emission_source = null
       var candidate: Dictionary
-      if _hard_blocker(obstacle) and particle.flavour != Particle.Flavour.NEUTRINO and particle.flavour != Particle.Flavour.GLUON:
+      if _hard_blocker(obstacle) and not particle.is_neutrino() and particle.flavour != Particle.Flavour.GLUON:
         # A product or reflected particle already inside a solid body must
         # be destroyed, even if it is stationary or normally reflects.
         if not obstacle.sweep(from, Vector2.ZERO, 0.0).is_empty():
@@ -918,7 +965,7 @@ func _world_impact(particle: Particle, from: Vector2, motion: Vector2, obstacles
           continue
       elif not hits_buildings:
         # Neutrinos ignore buildings except detectors which accept them.
-        if particle.flavour != Particle.Flavour.NEUTRINO or motion.is_zero_approx() or not obstacle.has_method("accepts") or not obstacle.accepts(particle):
+        if not particle.is_neutrino() or motion.is_zero_approx() or not obstacle.has_method("accepts") or not obstacle.accepts(particle):
           continue
         candidate = obstacle.sweep(from, motion, particle.world_collision_radius())
       elif obstacle.has_method("sweep_for"):
@@ -1019,7 +1066,7 @@ func _enter_tile(particle: Particle, tiles: Dictionary, obstacles: Array[Node], 
   var tile = tiles.get(at)
   if tile == null: return {}
   var device: String = tile.get_meta("device", "")
-  if particle.flavour == Particle.Flavour.NEUTRINO and device not in ["glass", "holder"]: return {}
+  if particle.is_neutrino() and device not in ["glass", "holder"]: return {}
   if device == "pusher":
     if particle.flavour == Particle.Flavour.PHOTON:
       return {"target": tile, "at": particle.motion_position(), "activate_pusher": true}
@@ -1110,7 +1157,7 @@ func _candidate_pairs(particles: Array[Particle], paths: Dictionary) -> Array[Ve
         w_bosons.append(i)
       else:
         ordinary.append(i)
-        if particles[i].flavour == Particle.Flavour.NEUTRINO: neutrinos.append(i)
+        if particles[i].is_neutrino(): neutrinos.append(i)
     # Preserve the earlier optimization for dense W fields: W/W and
     # W/non-neutrino pairs cannot produce a solid particle contact.
     for index in range(ordinary.size()):
@@ -1162,8 +1209,8 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       redirected[b] = contact.time
       particle_event.emit("annihilation", contact.at)
       if _passes_through(a, b): continue
-    if _higgs_contact_suppressed(contact.at_a, contact.at_b): continue
-    if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
+    if _higgs_contact_suppressed(a, b, contact.at_a, contact.at_b): continue
+    if (a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON) and not (a.is_neutrino() or b.is_neutrino()):
       _bounce(a, b, contact)
       var reflection_time: float = contact.get("reflection_time", contact.time)
       redirected[a] = reflection_time
@@ -1182,6 +1229,18 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       continue
     var photon := a if a.flavour == Particle.Flavour.PHOTON else b
     var other := b if photon == a else a
+    if photon.flavour == Particle.Flavour.PHOTON and other.is_quark():
+      var leg: Dictionary = contact.get("leg_a" if other == a else "leg_b", {})
+      var at: Vector2 = contact.at_a if other == a else contact.at_b
+      var velocity: Vector2 = contact.velocity_a if other == a else contact.velocity_b
+      var colour: Particle.ColourCharge = QUARK_COLOURS[(QUARK_COLOURS.find(other.colour) + 1) % QUARK_COLOURS.size()]
+      var product := PARTICLES.instantiate(other.flavour, false, colour)
+      product.decay_remaining = other.decay_remaining
+      _replace_particle(photon, other, product, at, velocity, leg, contact.get("leg_b" if other == a else "leg_a", {}), contact.time)
+      redirected[product] = contact.time
+      redirected[a] = contact.time
+      redirected[b] = contact.time
+      continue
     if photon.flavour == Particle.Flavour.PHOTON and other.is_pion():
       var axis := _reaction_axis(contact) * (1.0 if photon == a else -1.0)
       _split_pion(other, photon, contact.at, _combined_momentum(a, b, contact), axis)
@@ -1190,13 +1249,13 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
       continue
     # A three-colour baryon contact takes priority over a two-quark
     # exchange, regardless of which of its pairs was processed first.
-    if _can_bind(a, b) or _distinct_matter_quarks(a, b):
+    if _can_bind(a, b) or _distinct_quarks(a, b):
       var participants: Array[Particle] = [a, b]
       var momentum := _combined_momentum(a, b, contact)
-      if not pulled and _distinct_matter_quarks(a, b) and paths.has(a) and paths.has(b):
+      if not pulled and _distinct_quarks(a, b) and paths.has(a) and paths.has(b):
         for c in particles:
           if c == a or c == b or not paths.has(c) or c.is_queued_for_deletion() or redirected.has(c): continue
-          if not _distinct_matter_quarks(a, c) or not _distinct_matter_quarks(b, c): continue
+          if not _distinct_quarks(a, c) or not _distinct_quarks(b, c): continue
           var leg := _touching_leg(c, paths[c], a, paths[a], b, paths[b], contact.time)
           if not leg.is_empty() and not _in_higgs_field(_position_on_leg(leg, contact.time)):
             participants.append(c)
@@ -1234,20 +1293,22 @@ func _resolve_particle_contacts(particles: Array[Particle], paths: Dictionary, t
   return redirected
 
 func _passes_through(a: Particle, b: Particle) -> bool:
-  if a.flavour == Particle.Flavour.HIGGS or b.flavour == Particle.Flavour.HIGGS: return true
-  if a.is_w_boson(): return b.flavour != Particle.Flavour.NEUTRINO
-  if b.is_w_boson(): return a.flavour != Particle.Flavour.NEUTRINO
+  if a.flavour == Particle.Flavour.HIGGS: return not b.is_neutrino()
+  if b.flavour == Particle.Flavour.HIGGS: return not a.is_neutrino()
+  if a.is_neutrino() and b.is_neutrino(): return a.level_particle_name() == b.level_particle_name()
+  if a.is_w_boson(): return not b.is_neutrino()
+  if b.is_w_boson(): return not a.is_neutrino()
   if a.is_quark() and b.is_quark(): return a.colour == b.colour
   if a.flavour == Particle.Flavour.PHOTON:
-    return b.flavour in [Particle.Flavour.PHOTON, Particle.Flavour.NEUTRINO]
+    return b.flavour == Particle.Flavour.PHOTON or b.is_neutrino()
   if b.flavour == Particle.Flavour.PHOTON:
-    return a.flavour == Particle.Flavour.NEUTRINO
+    return a.is_neutrino()
   return a.flavour == Particle.Flavour.ELECTRON and b.flavour == Particle.Flavour.ELECTRON and a.isAnti == b.isAnti
 
 # Heavy quarks exchange up/down-type flavour within their own generation.
-# Same-colour and matter/antimatter pairs keep their existing collision rules.
+# Same-colour pairs keep their existing collision rules.
 func _quark_exchange(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary) -> bool:
-  if not a.is_quark() or not b.is_quark() or a.colour == b.colour or a.isAnti != b.isAnti: return false
+  if not a.is_quark() or not b.is_quark() or a.colour == b.colour: return false
   if a.is_light_quark() and b.is_light_quark(): return false
   var a_up_type := a.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
   var b_up_type := b.flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
@@ -1269,7 +1330,7 @@ func _exchange_quark_product(original: Particle, at: Vector2, velocity: Vector2,
     Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
     Particle.Flavour.TOP: flavour = Particle.Flavour.BOTTOM
     Particle.Flavour.BOTTOM: flavour = Particle.Flavour.TOP
-  var product := PARTICLES.instantiate(flavour, original.isAnti, original.colour)
+  var product := PARTICLES.instantiate(flavour, false, original.colour)
   product.decay_remaining = original.decay_remaining
   var released := _contact_holder(original, leg)
   _consume(original)
@@ -1277,22 +1338,22 @@ func _exchange_quark_product(original: Particle, at: Vector2, velocity: Vector2,
   if is_instance_valid(released): product.released_holder = released
   return product
 
-func _distinct_matter_quarks(a: Particle, b: Particle) -> bool:
-  return a.is_quark() and b.is_quark() and not a.isAnti and not b.isAnti \
+func _distinct_quarks(a: Particle, b: Particle) -> bool:
+  return a.is_quark() and b.is_quark() \
     and a.colour in QUARK_COLOURS and b.colour in QUARK_COLOURS and a.colour != b.colour
 
 func _can_bind(a: Particle, b: Particle) -> bool:
   if b.is_quark() and a.is_pion(): return _can_bind(b, a)
-  if not a.is_quark() or a.isAnti or a.colour not in QUARK_COLOURS: return false
+  if not a.is_quark() or a.colour not in QUARK_COLOURS: return false
   if b.is_pion():
     # An existing pion already represents two light quarks. A heavy quark
     # may supply the missing colour and decay as part of baryon formation.
-    if b.isAnti or b.constituents.size() != 2: return false
+    if b.constituents.size() != 2: return false
     var first := b.constituents[0].y
     var second := b.constituents[1].y
     return first in QUARK_COLOURS and second in QUARK_COLOURS \
       and first != second and a.colour != first and a.colour != second
-  return a.is_light_quark() and b.is_light_quark() and _distinct_matter_quarks(a, b)
+  return a.is_light_quark() and b.is_light_quark() and _distinct_quarks(a, b)
 
 func _circles_overlap(a: Particle, b: Particle) -> bool:
   # Only used to release the temporary separation exemption. A rounded
@@ -1310,9 +1371,9 @@ func _momentum_mass(particle: Particle) -> float:
   return particle.mass if particle.mass > 0.0 else 1.0
 
 func _incoming_momentum(particle: Particle, velocity: Vector2) -> Vector2:
-  # Both neutrino variants are massless catalysts in Vertex's reaction rules.
+  # All three neutrino variants are massless catalysts in Vertex's reaction rules.
   # They supply no momentum, but still travel, reflect and respond to fields.
-  if particle.flavour == Particle.Flavour.NEUTRINO: return Vector2.ZERO
+  if particle.is_neutrino(): return Vector2.ZERO
   return _momentum_mass(particle) * velocity
 
 func _combined_momentum(a: Particle, b: Particle, contact: Dictionary) -> Vector2:
@@ -1375,11 +1436,11 @@ func _first_contact(a: Particle, b: Particle, a_path: Array, b_path: Array) -> D
       var time := lerpf(start, end, fraction)
       var at_a := a_start + (offset_a + motion_a * fraction)
       var at_b := b_start + (offset_b + motion_b * fraction)
-      if _higgs_contact_suppressed(at_a, at_b): continue
+      if _higgs_contact_suppressed(a, b, at_a, at_b): continue
       var contact := {"time": time, "at": (at_a + at_b) * 0.5, "at_a": at_a, "at_b": at_b,
         "velocity_a": _leg_velocity(leg_a), "velocity_b": _leg_velocity(leg_b),
         "separation": relative + motion * fraction, "leg_a": leg_a, "leg_b": leg_b}
-      if a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON:
+      if (a.flavour == Particle.Flavour.Z_BOSON or b.flavour == Particle.Flavour.Z_BOSON) and not (a.is_neutrino() or b.is_neutrino()):
         contact.reflection_time = clampf(snappedf(time, REFLECTION_QUANTUM), start, end)
       if push_a and not settled_a: contact.push_a = leg_a
       if push_b and not settled_b: contact.push_b = leg_b
@@ -1577,26 +1638,37 @@ func _contact_holder(particle: Particle, leg: Dictionary) -> Node2D:
   var state: Dictionary = leg.get("state", {})
   return state.get("holder", particle.held_by)
 
-func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary, terminal_hits: Dictionary) -> bool:
-  var neutrino := a if a.flavour == Particle.Flavour.NEUTRINO else b
-  if neutrino.flavour != Particle.Flavour.NEUTRINO: return false
-  var other := b if neutrino == a else a
-  var released: Node2D = _contact_holder(neutrino, contact.get("leg_a" if neutrino == a else "leg_b", {}))
+# Single-particle conversions preserve the target's trajectory, temporary
+# building state and (where applicable) remaining decay lifetime.
+func _replace_particle(catalyst: Particle, target: Particle, product: Particle, at: Vector2,
+    velocity: Vector2, leg: Dictionary, catalyst_leg: Dictionary, time: float) -> void:
+  var released := _contact_holder(target, leg)
   if not is_instance_valid(released):
-    released = _contact_holder(other, contact.get("leg_a" if other == a else "leg_b", {}))
-  if other.is_w_boson():
-    var at: Vector2 = contact.at_b if other == b else contact.at_a
-    var product := _convert_w_boson(neutrino, other, at, contact.velocity_b if other == b else contact.velocity_a, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
-    if is_instance_valid(released): product.released_holder = released
-    redirected[product] = contact.time
-    return true
-  if other.flavour == Particle.Flavour.NEUTRINO:
-    var product := Particle.Flavour.PHOTON if a.isAnti != b.isAnti else Particle.Flavour.NEUTRINO
-    _pair_reaction(a, b, contact, product, product == Particle.Flavour.NEUTRINO and not a.isAnti)
-    return true
+    released = _contact_holder(catalyst, catalyst_leg)
+  var field_changed := target.flavour == Particle.Flavour.HIGGS or product.flavour == Particle.Flavour.HIGGS
+  _consume(catalyst)
+  _consume(target)
+  _launch_conversion(product, at, velocity, leg, time)
+  if is_instance_valid(released): product.released_holder = released
+  if field_changed: _refresh_higgs_centres()
+  particle_event.emit("fusion", at)
 
-  if other.flavour == Particle.Flavour.PION_ZERO:
-    # Pions do not recoil: only the neutrino changes trajectory.
+func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirected: Dictionary, terminal_hits: Dictionary) -> bool:
+  var neutrino := a if a.is_neutrino() else b
+  if not neutrino.is_neutrino(): return false
+  var other := b if neutrino == a else a
+  var kind := neutrino.level_particle_name()
+  if other.is_neutrino():
+    if kind == other.level_particle_name(): return false
+    _pair_reaction(a, b, contact, Particle.Flavour.PHOTON)
+    return true
+  if other.flavour == Particle.Flavour.PHOTON: return false
+
+  var target_position: Vector2 = contact.at_a if other == a else contact.at_b
+  var target_velocity: Vector2 = contact.velocity_a if other == a else contact.velocity_b
+  var target_leg: Dictionary = contact.get("leg_a" if other == a else "leg_b", {})
+  if other.flavour == Particle.Flavour.PION_ZERO and kind == "alpha_neutrino":
+    # Only alpha reflects off a neutral pion; the pion's motion is unchanged.
     var at: Vector2 = contact.at_a if neutrino == a else contact.at_b
     var velocity: Vector2 = contact.velocity_a if neutrino == a else contact.velocity_b
     var separation: Vector2 = contact.get("separation", contact.at_a - contact.at_b)
@@ -1612,74 +1684,85 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
     particle_event.emit("reflection", contact.at)
     return true
 
+  # Beta promotes each constituent to a heavy quark; delta changes each
+  # constituent into its corresponding charged muon. Both split the pion.
+  if other.is_pion() and kind != "alpha_neutrino":
+    var released := _contact_holder(other, target_leg)
+    if not is_instance_valid(released):
+      released = _contact_holder(neutrino, contact.get("leg_a" if neutrino == a else "leg_b", {}))
+    var products: Array[Particle] = []
+    for constituent in other.constituents:
+      var up := constituent.x == Particle.Flavour.UP
+      if kind == "beta_neutrino":
+        products.append(PARTICLES.instantiate(Particle.Flavour.TOP if up else Particle.Flavour.BOTTOM, false, constituent.y))
+      else:
+        products.append(PARTICLES.instantiate(Particle.Flavour.MUON, up))
+    if products.size() != 2: return false
+    var at := _reaction_site(a, b, contact.at)
+    var momentum := _combined_momentum(a, b, contact)
+    var axis := _reaction_axis(contact)
+    _consume(a)
+    _consume(b)
+    _launch_pair(products[0], products[1], at, momentum, axis)
+    for product in products:
+      if is_instance_valid(released): product.released_holder = released
+      redirected[product] = contact.time
+    particle_event.emit("fusion", at)
+    return true
+
   var flavour := other.flavour
   var anti := other.isAnti
   var colour := other.colour
   var constituents: Array[Vector2i] = []
-  if neutrino.isAnti:
-    match flavour:
-      Particle.Flavour.ELECTRON: flavour = Particle.Flavour.MUON
-      Particle.Flavour.MUON: flavour = Particle.Flavour.TAU
-      Particle.Flavour.TAU: flavour = Particle.Flavour.ELECTRON
-      Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM:
-        # Cycle the base colour, including antiquarks; instantiate() restores
-        # the corresponding anticolour when isAnti is true.
-        var base_colour: int = colour - 3 if colour >= Particle.ColourCharge.ANTIRED else colour
-        colour = QUARK_COLOURS[(QUARK_COLOURS.find(base_colour) + 1) % QUARK_COLOURS.size()]
-      Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
-        var was_positive := flavour == Particle.Flavour.PION_PLUS
-        flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
-        var quark_flavour := Particle.Flavour.DOWN if was_positive else Particle.Flavour.UP
-        for original in other.constituents:
-          constituents.append(Vector2i(quark_flavour, original.y))
-      Particle.Flavour.PROTON: flavour = Particle.Flavour.DELTA_PLUS
-      Particle.Flavour.NEUTRON: flavour = Particle.Flavour.DELTA_MINUS
-      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.PROTON
-      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.NEUTRON
-      _: return false
-  else:
-    match flavour:
-      Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU: anti = not anti
-      Particle.Flavour.UP: flavour = Particle.Flavour.DOWN
-      Particle.Flavour.DOWN: flavour = Particle.Flavour.UP
-      Particle.Flavour.TOP: flavour = Particle.Flavour.BOTTOM
-      Particle.Flavour.BOTTOM: flavour = Particle.Flavour.TOP
-      Particle.Flavour.PION_PLUS, Particle.Flavour.PION_MINUS:
-        var was_positive := flavour == Particle.Flavour.PION_PLUS
-        flavour = Particle.Flavour.PION_MINUS if was_positive else Particle.Flavour.PION_PLUS
-        var quark_flavour := Particle.Flavour.DOWN if was_positive else Particle.Flavour.UP
-        for original in other.constituents:
-          constituents.append(Vector2i(quark_flavour, original.y))
-      Particle.Flavour.PROTON: flavour = Particle.Flavour.NEUTRON
-      Particle.Flavour.NEUTRON: flavour = Particle.Flavour.PROTON
-      Particle.Flavour.DELTA_PLUS: flavour = Particle.Flavour.DELTA_MINUS
-      Particle.Flavour.DELTA_MINUS: flavour = Particle.Flavour.DELTA_PLUS
-      _: return false
+  match kind:
+    "alpha_neutrino":
+      if other.lepton_generation() > 0:
+        anti = not anti
+      elif ALPHA_CONVERSIONS.has(flavour):
+        flavour = ALPHA_CONVERSIONS[flavour]
+        if other.is_pion():
+          var quark_flavour := Particle.Flavour.UP if flavour == Particle.Flavour.PION_PLUS else Particle.Flavour.DOWN
+          for original in other.constituents:
+            constituents.append(Vector2i(quark_flavour, original.y))
+      else:
+        return false
+    "beta_neutrino":
+      if other.lepton_generation() > 0:
+        flavour = LEPTON_FLAVOURS[other.lepton_generation() % LEPTON_FLAVOURS.size()]
+      elif BETA_CONVERSIONS.has(flavour):
+        flavour = BETA_CONVERSIONS[flavour]
+      else:
+        return false
+    "delta_neutrino":
+      if DELTA_CONVERSIONS.has(flavour):
+        flavour = DELTA_CONVERSIONS[flavour]
+      else:
+        match flavour:
+          Particle.Flavour.ELECTRON:
+            # Electron -> alpha; positron -> beta. Not reversible by delta:
+            # unlike neutrinos annihilate into photons.
+            flavour = Particle.Flavour.NEUTRINO
+          Particle.Flavour.MUON, Particle.Flavour.TAU:
+            var heavy := flavour == Particle.Flavour.TAU
+            flavour = (Particle.Flavour.TOP if anti else Particle.Flavour.BOTTOM) if heavy else (Particle.Flavour.UP if anti else Particle.Flavour.DOWN)
+            colour = Particle.ColourCharge.RED
+            anti = false
+          Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM:
+            anti = flavour in [Particle.Flavour.UP, Particle.Flavour.TOP]
+            flavour = Particle.Flavour.TAU if flavour in [Particle.Flavour.TOP, Particle.Flavour.BOTTOM] else Particle.Flavour.MUON
+            colour = Particle.ColourCharge.NONE
+          _:
+            return false
+    _:
+      return false
 
-  var target_position: Vector2 = contact.get("at_b" if other == b else "at_a", contact.at)
-  var target_velocity: Vector2 = contact.velocity_b if other == b else contact.velocity_a
   var result := PARTICLES.instantiate(flavour, anti, colour)
   result.constituents = constituents
   if result.decay_remaining >= 0.0 and other.decay_remaining >= 0.0:
     result.decay_remaining = other.decay_remaining
-  _consume(neutrino)
-  _consume(other)
-  _launch_conversion(result, target_position, target_velocity, contact.get("leg_b" if other == b else "leg_a", {}), contact.time)
-  if is_instance_valid(released): result.released_holder = released
+  _replace_particle(neutrino, other, result, target_position, target_velocity, target_leg, contact.get("leg_a" if neutrino == a else "leg_b", {}), contact.time)
   redirected[result] = contact.time
-  particle_event.emit("fusion", target_position)
   return true
-
-func _convert_w_boson(neutrino: Particle, boson: Particle, at: Vector2, velocity: Vector2, leg := {}, time := 0.0) -> Particle:
-  var flavour := Particle.Flavour.Z_BOSON
-  if not neutrino.isAnti:
-    flavour = Particle.Flavour.W_MINUS if boson.flavour == Particle.Flavour.W_PLUS else Particle.Flavour.W_PLUS
-  _consume(neutrino)
-  _consume(boson)
-  var product := PARTICLES.instantiate(flavour)
-  _launch_conversion(product, at, velocity, leg, time)
-  particle_event.emit("fusion", at)
-  return product
 
 # Restore the target's exact motion state from its collision leg. A zero
 # path velocity during a glass wait is not a zero underlying particle speed.

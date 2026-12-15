@@ -16,6 +16,7 @@ const SCENES := {
   "higgs": preload("res://Particles/Types/higgs.tscn"),
   "alpha_neutrino": preload("res://Particles/Types/alpha_neutrino.tscn"),
   "beta_neutrino": preload("res://Particles/Types/beta_neutrino.tscn"),
+  "delta_neutrino": preload("res://Particles/Types/delta_neutrino.tscn"),
   "photon": preload("res://Particles/Types/photon.tscn"),
   "gluon": preload("res://Particles/Types/gluon.tscn"),
   "z_boson": preload("res://Particles/Types/z_boson.tscn"),
@@ -35,14 +36,6 @@ const SCENES := {
   "delta_minus": preload("res://Particles/Types/delta_minus.tscn"),
   "delta_plus": preload("res://Particles/Types/delta_plus.tscn"),
 }
-const ANTI_QUARK_SCENES := {
-  "up_r": preload("res://Particles/Types/anti_up_r.tscn"),
-  "up_g": preload("res://Particles/Types/anti_up_g.tscn"),
-  "up_b": preload("res://Particles/Types/anti_up_b.tscn"),
-  "down_r": preload("res://Particles/Types/anti_down_r.tscn"),
-  "down_g": preload("res://Particles/Types/anti_down_g.tscn"),
-  "down_b": preload("res://Particles/Types/anti_down_b.tscn"),
-}
 
 const TYPES := {
   "electron": [Particle.Flavour.ELECTRON, false, Particle.ColourCharge.NONE, ""],
@@ -60,6 +53,7 @@ const TYPES := {
   "higgs": [Particle.Flavour.HIGGS, false, Particle.ColourCharge.NONE, ""],
   "alpha_neutrino": [Particle.Flavour.NEUTRINO, false, Particle.ColourCharge.NONE, ""],
   "beta_neutrino": [Particle.Flavour.NEUTRINO, true, Particle.ColourCharge.NONE, ""],
+  "delta_neutrino": [Particle.Flavour.DELTA_NEUTRINO, false, Particle.ColourCharge.NONE, ""],
   "photon": [Particle.Flavour.PHOTON, false, Particle.ColourCharge.NONE, ""],
   "gluon": [Particle.Flavour.GLUON, false, Particle.ColourCharge.NONE, ""],
   "z_boson": [Particle.Flavour.Z_BOSON, false, Particle.ColourCharge.NONE, ""],
@@ -80,7 +74,7 @@ const TYPES := {
   "delta_plus": [Particle.Flavour.DELTA_PLUS, false, Particle.ColourCharge.NONE, ""],
 }
 
-const SYMBOLS := {"alpha_neutrino": "Alpha neutrino", "beta_neutrino": "Beta neutrino", "z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
+const SYMBOLS := {"alpha_neutrino": "Alpha neutrino", "beta_neutrino": "Beta neutrino", "delta_neutrino": "Delta neutrino", "z_boson": "Ƶ Boson", "pion_plus": "π⁺", "pion_minus": "π⁻", "pion_zero": "π⁰", "delta_minus": "Δ⁻", "delta_plus": "Δ⁺",
   "w_plus": "W⁺ boson", "w_minus": "W⁻ boson", "higgs": "Higgs boson", "tau": "Tau", "anti_tau": "Antitau"}
 
 const QUARK_FAMILIES := ["up", "down", "top", "bottom"]
@@ -144,29 +138,20 @@ static func emission(particle: String) -> ParticleEmission:
   return entry
 
 static func instantiate(flavour: Particle.Flavour, anti := false, colour := Particle.ColourCharge.NONE) -> Particle:
-  # Anticolours can be passed when copying an already initialized quark.
   var base_colour: Particle.ColourCharge = colour
-  if colour >= Particle.ColourCharge.ANTIRED:
-    base_colour = colour - 3
+  # Only charged leptons and the legacy alpha/beta representation use anti.
   if flavour in [Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM]:
-    if base_colour == Particle.ColourCharge.NONE: base_colour = Particle.ColourCharge.RED
+    anti = false
+    if base_colour not in [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]:
+      base_colour = Particle.ColourCharge.RED
   else:
     base_colour = Particle.ColourCharge.NONE
+    if flavour not in [Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU, Particle.Flavour.NEUTRINO]:
+      anti = false
   for name in TYPES:
     var type: Array = TYPES[name]
     if type[0] == flavour and type[1] == anti and type[2] == base_colour:
       return SCENES[name].instantiate() as Particle
-  if anti:
-    for name in TYPES:
-      var type: Array = TYPES[name]
-      if type[0] == flavour and not type[1] and type[2] == base_colour:
-        if ANTI_QUARK_SCENES.has(name):
-          return ANTI_QUARK_SCENES[name].instantiate() as Particle
-        # Preserve the emitter's optional antiparticle setting for other flavours.
-        var particle := SCENES[name].instantiate() as Particle
-        particle.isAnti = true
-        particle.charge = -particle.charge
-        return particle
   push_error("No particle scene for flavour %s, anti %s, colour %s" % [flavour, anti, colour])
   return null
 

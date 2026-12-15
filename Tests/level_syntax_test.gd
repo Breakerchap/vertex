@@ -76,6 +76,8 @@ func _ready() -> void:
   assert(current_neutrinos.buildings[0].particles == ["alpha_neutrino", "beta_neutrino"])
   assert(current_neutrinos.buildings[1].accepted == ["alpha_neutrino", "beta_neutrino"])
   assert(PARSER.parse_particle_settings("stray_particle", "anti_neutrino").particles == ["beta_neutrino"])
+  var delta := PARSER.parse("3 x 3; goal: {delta_neutrino: 1, 1, 1}; emitter: {x=0,y=0,[delta_neutrino]}; detector: {x=2,y=2,[delta_neutrino]};")
+  assert(not delta.has("error") and delta.buildings[0].particles == ["delta_neutrino"] and delta.buildings[1].accepted == ["delta_neutrino"])
   var removed := PARSER.parse("3 x 3; goal: {electron: 1, 1, 1}; emitter: {x=0,y=0,[nucleus]};")
   assert(removed.has("error"), "Removed particles must be rejected.")
   var bosons := PARSER.parse("3 x 3; goal: {photon: 1, 2, 3}; emitter: {x=1,y=1,[gluon,z_boson,w_plus,w_minus]};")

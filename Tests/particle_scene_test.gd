@@ -17,6 +17,7 @@ func _run() -> void:
   _check(PARTICLES.texture_for("alpha_neutrino").resource_path == "res://alpha_neutrino.png", "Alpha neutrino must use the new artwork.")
   _check(PARTICLES.texture_for("beta_neutrino").resource_path == "res://beta_neutrino.png", "Beta neutrino must use the new artwork.")
   _check(PARTICLES.emission_name("neutrino") == "alpha_neutrino" and PARTICLES.emission_name("anti_neutrino") == "beta_neutrino", "Legacy names must resolve to the new catalogue entries.")
+  _check(PARTICLES.texture_for("delta_neutrino").resource_path == "res://delta_neutrino.png", "Delta neutrino must use its actual artwork.")
   var paths := {}
   for name in PARTICLES.TYPES:
     var type: Array = PARTICLES.TYPES[name]
@@ -28,13 +29,10 @@ func _run() -> void:
     _check(particle.sprite.texture == PARTICLES.texture_for(name), name + " preview should use its scene's artwork.")
     particle.free()
 
-  for name in PARTICLES.ANTI_QUARK_SCENES:
-    var type: Array = PARTICLES.TYPES[name]
-    var anti := PARTICLES.instantiate(type[0], true, type[2])
-    _check(anti.scene_file_path == PARTICLES.ANTI_QUARK_SCENES[name].resource_path, "Antiquarks should use their own scene.")
-    root.add_child(anti)
-    _check(anti.charge == (-1 if type[0] == Particle.Flavour.UP else 1), "Antiquark charge should come from its scene.")
-    anti.free()
+  for flavour in [Particle.Flavour.UP, Particle.Flavour.DOWN, Particle.Flavour.TOP, Particle.Flavour.BOTTOM]:
+    var quark := PARTICLES.instantiate(flavour, true, Particle.ColourCharge.GREEN)
+    _check(not quark.isAnti and quark.colour == Particle.ColourCharge.GREEN, "Quark spawns must never create antiquarks.")
+    quark.free()
 
   # Substitute a scene with custom values to exercise both emitters and reactions.
   var original: PackedScene = PARTICLES.SCENES.electron
