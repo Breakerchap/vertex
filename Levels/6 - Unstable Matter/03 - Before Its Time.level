@@ -1,0 +1,18 @@
+title: 03 - Before Its Time;
+order: 3;
+12 x 8;
+
+throughput_medal: {any@d1: period=8; any@d2: period=8; any@d3: period=16; any@d4: period=16};
+cost_medal: {150};
+star_medal: {any@d1: period=8; any@d2: period=8; any@d3: period=16; any@d4: period=16; no_buildings: glass; cost:250};
+
+emitter: {x=0, y=3, E, [tau], period=4.0, fixed=pr}
+emitter: {x=7, y=0, N, [anti_muon], period=2.0, fixed=pr}
+
+detector: {x=11, y=7, [photon], fixed=p, id=d1};
+detector: {x=0, y=0, [positron], fixed=p, id=d2};
+
+detector: {x=4, y=7, [alpha_neutrino], id=d3};
+detector: {x=5, y=7, [alpha_neutrino], id=d4};
+inventory: {reflector=32, magnet=32, glass=16, pusher=32, rail=32};
+clear: {d1 AND d2 AND d3 AND d4};

@@ -1,0 +1,18 @@
+title: 05 - Borrowed Blue;
+order: 5;
+9 x 9;
+
+throughput_medal: {any@d1: period=8; any@d2: period=8};
+cost_medal: {180};
+star_medal: {any@d1: period=8; any@d2: period=4};
+
+emitter: {x=0, y=3, E, [top_r], period=2.0, fixed=pr}
+
+
+emitter: {x=4, y=0, N, [bottom_g], period=4.0, fixed=pr}
+detector: {x=8, y=8, [proton], fixed=p, id=d1};
+detector: {x=0, y=0, [photon], fixed=p, id=d2};
+
+inventory: {reflector=32, magnet=32, glass=16, pusher=32, rail=32};
+clear: {d1 AND d2};
+

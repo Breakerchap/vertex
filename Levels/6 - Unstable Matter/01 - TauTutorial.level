@@ -1,13 +1,13 @@
 title: 01 -;
 8 x 4;
 
-throughput_medal: {any@d1: period=4.0; any@d2: period=4.0};
+throughput_medal: {any@d1: period=4.0};
 cost_medal: {60};
-star_medal: {any@d1: period=4.0; any@d2: period=4.0; cost: 75; no_buildings: glass};
+star_medal: {any@d1: period=4.0; any@d2: period=4.0};
 
 emitter: {x=0, y=3, E, [tau], period=4.0, fixed=pr}
 
 detector: {x=0, y=0, [anti_muon], fixed=p, id=d1};
-detector: {x=7, y=0, [alpha_neutrino], fixed=p, id=d2};
+detector: {x=7, y=0, [neutrino], fixed=p, id=d2};
 inventory: {magnet=16, glass=8, pusher=16};
 clear: {d1};
