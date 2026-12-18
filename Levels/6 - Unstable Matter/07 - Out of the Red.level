@@ -1,0 +1,14 @@
+Title: 07 - Out of the Red;
+order: 7;
+
+11 x 10;
+
+throughput_medal: {period=12};
+cost_medal: {250};
+star_medal: {any: period=9};
+
+emitter: {x=0, y=3, E, [tau], period=4.0, fixed=pr}
+emitter: {x=4, y=0, N, [bottom_r], period=3.0, fixed=pr}
+detector: {x=10, y=9, [proton], fixed=p}
+
+inventory: {reflector=32, magnet=32, glass=16, pusher=32, rail=32};
