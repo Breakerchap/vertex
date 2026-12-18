@@ -1853,10 +1853,9 @@ func _standard_momentum(product: Particle) -> float:
   return _momentum_mass(product) * product.standard_speed()
 
 func _launch_rays(products: Array[Particle], at: Vector2, headings: Array[Vector2]) -> void:
-  var centre := _safe_reaction_centre(at)
   for i in range(products.size()):
     var product := products[i]
-    _launch_product(product, centre, headings[i].normalized() * product.standard_speed())
+    _launch_product(product, at, headings[i].normalized() * product.standard_speed())
     for previous in range(i): _keep_separating(product, products[previous])
 
 # Tau decay has a fixed axial muon and two transverse neutrino rays.
@@ -1935,7 +1934,7 @@ func _launch_annihilation(products: Array[Particle], at: Vector2, momentum: Vect
       headings.append(forward.rotated(TAU * float(i) / float(photon_count)))
   else:
     headings.append_array(_photon_fan(forward, photon_count >> 1, residual))
-  _launch_rays(products, at, headings)
+  _launch_rays(products, _safe_reaction_centre(at), headings)
 
 # Same-charge collisions leave two charged leptons and a transverse neutrino
 # pair. Select separate axial/diagonal rays for the leptons, favouring the
@@ -1966,7 +1965,7 @@ func _launch_lepton_scatter(products: Array[Particle], at: Vector2, momentum: Ve
         heavy_heading = candidates[i]
         light_heading = candidates[j]
   var headings: Array[Vector2] = [heavy_heading, transverse, light_heading, -transverse]
-  _launch_rays(products, at, headings)
+  _launch_rays(products, _safe_reaction_centre(at), headings)
 
 # Keep intentional grid-aligned reaction output where safe, but do not
 # snap across the solid geometry of an emitter or wall.

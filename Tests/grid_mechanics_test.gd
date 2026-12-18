@@ -1879,6 +1879,7 @@ func _third_generation_and_higgs() -> void:
   for spec in decays:
     _new_board()
     var unstable := _particle(spec[0], Vector2.ZERO)
+    unstable.progress = 0.25
     sim.step_simulation(4.9)
     _check(not unstable.is_queued_for_deletion() and absf(unstable.decay_remaining - 0.1) < 0.00001, "Unstable particles must survive until five ticks.")
     var forecast := FORECAST.new(sim, [])
@@ -1886,8 +1887,12 @@ func _third_generation_and_higgs() -> void:
     forecast.shadow.step_simulation(0.1)
     var names: Array[String] = []
     var predicted: Array[String] = []
-    for product in sim._particles(): names.append(product.level_particle_name())
-    for product in forecast.shadow._particles(): predicted.append(product.level_particle_name())
+    for product in sim._particles():
+      names.append(product.level_particle_name())
+      _check(_at(product, Vector2(5.25, 0)), spec[0] + " should decay at its exact position.")
+    for product in forecast.shadow._particles():
+      predicted.append(product.level_particle_name())
+      _check(_at(product, Vector2(5.25, 0)), spec[0] + " forecast should preserve the decay position.")
     names.sort()
     predicted.sort()
     var expected_names: Array = spec[1].duplicate()
