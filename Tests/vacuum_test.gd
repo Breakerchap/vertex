@@ -101,6 +101,14 @@ func _fields_and_decay() -> void:
   _expect(_kind(state, 2, 2) == "muon" and state.particles.size() == 3, "undo and replay reproduce the decay")
 
 func _scores() -> void:
+  var stars_level := FORMAT.parse("3 x 3; two_star: 8; three_star: 5;")
+  _expect(not stars_level.has("error"), "star targets parse")
+  _expect(CATALOG.stars(stars_level, -1) == 0 and CATALOG.stars(stars_level, 9) == 1 and CATALOG.stars(stars_level, 8) == 2 and CATALOG.stars(stars_level, 5) == 3, "stars use inclusive turn thresholds")
+  _expect(CATALOG.stars(FORMAT.parse("3 x 3; two_star: 5; three_star: 5;"), 5) == 3, "equal targets award both stars")
+  _expect(FORMAT.parse("3 x 3; two_star: 5; three_star: 6;").has("error"), "inverted star targets are rejected")
+  var edited := stars_level.duplicate(true)
+  edited.two_star = 10
+  _expect(FORMAT.parse(FORMAT.apply_changes("3 x 3; two_star: 8; three_star: 5;", stars_level, edited)).two_star == 10, "star targets survive editor source changes")
   var file := "res://.godot/vacuum_score_%d.cfg" % Time.get_ticks_usec()
   var key := CATALOG.score_key("user://vacuum_levels/custom.vlevel", "initial source")
   var revised := CATALOG.score_key("user://vacuum_levels/custom.vlevel", "new source")

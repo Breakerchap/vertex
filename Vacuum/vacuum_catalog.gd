@@ -59,6 +59,15 @@ static func best(key: String, progress_file := PROGRESS) -> int:
   if progress.load(progress_file) != OK: return -1
   return int(progress.get_value("turns", key, -1))
 
+static func stars(level: Dictionary, turns: int) -> int:
+  if turns < 0: return 0
+  var count := 1
+  var two := int(level.get("two_star", -1))
+  var three := int(level.get("three_star", -1))
+  if two >= 0 and turns <= two: count += 1
+  if three >= 0 and turns <= three: count += 1
+  return count
+
 static func record(key: String, turns: int, progress_file := PROGRESS) -> Error:
   if key.is_empty(): return OK
   var progress := ConfigFile.new()

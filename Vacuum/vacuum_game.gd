@@ -59,6 +59,10 @@ func _ready() -> void:
   turn_label = add_wrapped(sidebar)
   UI.heading(turn_label, 22)
   score_label = add_wrapped(sidebar, "", true)
+  var targets := PackedStringArray()
+  if int(level.get("two_star", -1)) >= 0: targets.append("2 stars: %d turns or fewer" % level.two_star)
+  if int(level.get("three_star", -1)) >= 0: targets.append("3 stars: %d turns or fewer" % level.three_star)
+  if not targets.is_empty(): add_wrapped(sidebar, "\n".join(targets), true)
   result_label = add_wrapped(sidebar)
   result_label.add_theme_color_override("font_color", UI.ACCENT)
   if not level.hint.is_empty(): add_wrapped(sidebar, level.hint, true)
@@ -155,9 +159,9 @@ func _refresh() -> void:
     if error != OK: state.events.append("Could not save score. %s" % error_string(error))
     elif not level_path.is_empty() and (best_turns < 0 or state.turn < best_turns): best_turns = state.turn
   turn_label.text = "%d turn%s" % [state.turn, "" if state.turn == 1 else "s"]
-  score_label.text = "Best %d" % best_turns if best_turns >= 0 else "Best —"
+  score_label.text = "Best %d turns · %d/3 stars" % [best_turns, CATALOG.stars(level, best_turns)] if best_turns >= 0 else "Best —"
   score_label.visible = not level_path.is_empty()
-  result_label.text = "Board cleared" if complete else ""
+  result_label.text = "Board cleared · %d/3 stars" % CATALOG.stars(level, state.turn) if complete else ""
   result_label.visible = complete
   undo_button.disabled = not state.can_undo()
   wait_button.disabled = complete

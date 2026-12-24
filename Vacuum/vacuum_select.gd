@@ -2,6 +2,7 @@ extends Control
 
 const UI = preload("res://MainScene/workspace_theme.gd")
 const CATALOG = preload("res://Vacuum/vacuum_catalog.gd")
+const FORMAT = preload("res://Vacuum/vacuum_level.gd")
 const LEVELS = preload("res://Levels/level_catalog.gd")
 
 var chapters: Array[Dictionary] = []
@@ -102,7 +103,9 @@ func _add_entry(entry: Dictionary, prefix := "") -> int:
     button.text += " (invalid)"
     return -1
   var best := CATALOG.best(CATALOG.score_key(path, FileAccess.get_file_as_string(path)))
-  if best >= 0: row.add_child(UI.label("%d turn%s" % [best, "" if best == 1 else "s"]))
+  if best >= 0:
+    var level := FORMAT.parse(FileAccess.get_file_as_string(path))
+    row.add_child(UI.label("%d/3 stars · %d turn%s" % [CATALOG.stars(level, best), best, "" if best == 1 else "s"]))
   return best
 
 func _note(message: String) -> void:

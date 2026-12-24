@@ -49,6 +49,8 @@ var hint_input: LineEdit
 var width_input: SpinBox
 var height_input: SpinBox
 var shape_input: OptionButton
+var two_star_input: SpinBox
+var three_star_input: SpinBox
 var settings_dialog: AcceptDialog
 var settings_error: Label
 var cell_details: Label
@@ -245,6 +247,11 @@ func _build_settings() -> void:
   dimensions.add_child(shape_input)
   width_input = _dimension(dimensions, "Width")
   height_input = _dimension(dimensions, "Height")
+  add_wrapped(fields, "Star targets (maximum turns; -1 disables)")
+  var targets := HBoxContainer.new()
+  fields.add_child(targets)
+  two_star_input = _star_target(targets, "2 stars")
+  three_star_input = _star_target(targets, "3 stars")
   settings_error = add_wrapped(fields)
   settings_error.add_theme_color_override("font_color", UI.ERROR)
   settings_dialog.confirmed.connect(_apply_board)
@@ -255,8 +262,19 @@ func _open_settings() -> void:
   width_input.value = level.width
   height_input.value = level.height
   shape_input.select(1 if level.get("shape", "rectangle") == "hexagon" else 0)
+  two_star_input.value = level.get("two_star", -1)
+  three_star_input.value = level.get("three_star", -1)
   settings_error.text = ""
-  settings_dialog.popup_centered_clamped(Vector2i(430, 260), 0.9)
+  settings_dialog.popup_centered_clamped(Vector2i(470, 340), 0.9)
+
+func _star_target(parent: Node, label: String) -> SpinBox:
+  parent.add_child(UI.label(label))
+  var field := SpinBox.new()
+  field.min_value = -1
+  field.max_value = 1000000
+  field.custom_minimum_size.x = 90
+  parent.add_child(field)
+  return field
 
 func _dimension(parent: Node, label: String) -> SpinBox:
   parent.add_child(UI.label(label))
@@ -412,6 +430,11 @@ func _apply_board() -> void:
   updated.width = int(width_input.value)
   updated.height = int(height_input.value)
   updated.shape = "hexagon" if shape_input.selected == 1 else "rectangle"
+  updated.two_star = int(two_star_input.value)
+  updated.three_star = int(three_star_input.value)
+  if updated.three_star >= 0 and (updated.two_star < 0 or updated.three_star > updated.two_star):
+    settings_error.text = "The 3-star target must be no greater than the 2-star target."
+    return
   var bounds := Rect2i(0, 0, updated.width, updated.height)
   for cell in updated.particles.keys() + updated.detectors.keys() + updated.walls.keys():
     if not bounds.has_point(cell) or not FORMAT.is_valid_cell(updated, cell):

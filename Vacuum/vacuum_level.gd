@@ -9,7 +9,7 @@ static func parse(source: String) -> Dictionary:
   var text := LevelParser.mask_comments(source)
   var statement := RegEx.create_from_string(
     "(?im)\\G\\s*(?:(\\d+)\\s*x\\s*(\\d+)\\s*;|([a-z_]+)\\s*:\\h*(?:\\{([^}]*)\\}\\h*;?|([^;{\\r\\n]*)(?:;|(?=\\r?$))))")
-  var level := {"width": 0, "height": 0, "shape": "rectangle", "title": "", "hint": "", "order": 0,
+  var level := {"width": 0, "height": 0, "shape": "rectangle", "title": "", "hint": "", "order": 0, "two_star": -1, "three_star": -1,
     "particles": {}, "detectors": {}, "walls": {}, "inventory": {}, "locations": {}}
   var declarations: Array[Dictionary] = []
   var seen := {}
@@ -29,14 +29,16 @@ static func parse(source: String) -> Dictionary:
       continue
     var key := found.get_string(3).to_lower()
     var start := found.get_start(3)
-    if key in ["title", "hint", "shape", "order"] and found.get_start(4) == -1:
+    if key in ["title", "hint", "shape", "order", "two_star", "three_star"] and found.get_start(4) == -1:
       var value := found.get_string(5).strip_edges().trim_prefix('"').trim_suffix('"')
       if seen.has(key): return _error(text, start, "Duplicate %s." % key)
       if key == "shape" and value.to_lower() not in ["rectangle", "hexagon"]:
         return _error(text, start, "Shape must be rectangle or hexagon.")
       if key == "order" and (not value.is_valid_int() or value.to_int() < 1):
         return _error(text, start, "Order must be a positive integer.")
-      level[key] = value.to_lower() if key == "shape" else (value.to_int() if key == "order" else value)
+      if key in ["two_star", "three_star"] and (not value.is_valid_int() or value.to_int() < 0):
+        return _error(text, start, "Star targets must be non-negative whole turns.")
+      level[key] = value.to_lower() if key == "shape" else (value.to_int() if key in ["order", "two_star", "three_star"] else value)
       seen[key] = true
       level.locations[key] = [Vector2i(start, start + text.substr(start, offset - start).strip_edges(false, true).length())]
     elif key in ["particle", "detector", "wall", "inventory"] and found.get_start(4) != -1:
@@ -46,6 +48,8 @@ static func parse(source: String) -> Dictionary:
     else:
       return _error(text, start, "Invalid %s declaration." % key)
   if level.width == 0: return {"error": "Add a size such as 9 x 7;"}
+  if level.three_star >= 0 and (level.two_star < 0 or level.three_star > level.two_star):
+    return {"error": "The three-star target must be no greater than the two-star target."}
   var position := "x\\s*=\\s*(-?\\d+)\\s*,\\s*y\\s*=\\s*(-?\\d+)"
   var cell_pattern := RegEx.create_from_string("(?i)^\\s*" + position + "(?:\\s*,\\s*\\[([^\\]]*)\\])?\\s*$")
   var inventory_pattern := RegEx.create_from_string("^\\s*\\[([^\\]]*)\\]\\s*$")
@@ -132,6 +136,8 @@ static func _declarations(level: Dictionary) -> Dictionary:
   for field in ["title", "hint"]:
     if not str(level[field]).is_empty(): lines[field] = "%s: %s;" % [field, level[field]]
   if level.order > 0: lines.order = "order: %d;" % level.order
+  for field in ["two_star", "three_star"]:
+    if int(level.get(field, -1)) >= 0: lines[field] = "%s: %d;" % [field, level[field]]
   lines["size"] = "%d x %d;" % [level.width, level.height]
   if level.get("shape", "rectangle") != "rectangle": lines.shape = "shape: %s;" % level.shape
   for kind in ["wall", "particle", "detector"]:
