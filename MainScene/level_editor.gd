@@ -9,6 +9,7 @@ const PARTICLE_PICKER = preload("res://MainScene/particle_picker.gd")
 const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const UI = preload("res://MainScene/workspace_theme.gd")
 const MEDALS = preload("res://MainScene/medal_display.gd")
+const VACUUM_EDITOR = preload("res://Vacuum/vacuum_editor.gd")
 const NEW_LEVEL := "9 x 9;\n\nthroughput_medal: {period=4};\ncost_medal: {30};\nstar_medal: {any: period=2};\n\n"
 
 enum AreaTool { NONE, BLOCK, UNBLOCK, STAR }
@@ -89,6 +90,9 @@ var undo_stack: Array[String] = []
 var redo_stack: Array[String] = []
 var restoring_source := false
 var parsed: Dictionary = {}
+var editor_hud: CanvasLayer
+var vacuum_layer: CanvasLayer
+var vacuum_editor
 
 func _ready() -> void:
   get_tree().auto_accept_quit = false
@@ -97,12 +101,15 @@ func _ready() -> void:
   _set_source(NEW_LEVEL)
   undo_stack.clear()
   source_snapshot = source.text
+  if Global.open_vacuum_editor:
+    Global.open_vacuum_editor = false
+    _show_vacuum_editor()
 
 func _exit_tree() -> void:
   get_tree().auto_accept_quit = true
 
 func _unhandled_key_input(event: InputEvent) -> void:
-  if is_instance_valid(test_game) or not (event is InputEventKey and event.pressed and not event.echo): return
+  if _vacuum_active() or is_instance_valid(test_game) or not (event is InputEventKey and event.pressed and not event.echo): return
   if UI.is_primary_shortcut(event):
     if game.simulating: return
     if event.keycode == KEY_S:
@@ -133,7 +140,41 @@ func _notification(what: int) -> void:
   if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(confirm) and not confirm.visible:
     for dialog in [source_dialog, settings_dialog, inspector_dialog]:
       dialog.hide()
-    _request_action("quit")
+    var vacuum_dirty: bool = _vacuum_active() and vacuum_editor.has_unsaved_changes()
+    if _vacuum_active(): vacuum_editor.close_dialogs()
+    _request_action("quit", vacuum_dirty)
+
+func _vacuum_active() -> bool:
+  return is_instance_valid(vacuum_editor) and vacuum_editor.visible
+
+func _show_vacuum_editor() -> void:
+  game.cancel_board_gesture()
+  game.running = false
+  game.hide()
+  game.get_node("SimulationControls").hide()
+  game.process_mode = Node.PROCESS_MODE_DISABLED
+  editor_hud.hide()
+  if not is_instance_valid(vacuum_editor):
+    vacuum_layer = CanvasLayer.new()
+    vacuum_layer.layer = 20
+    add_child(vacuum_layer)
+    vacuum_editor = VACUUM_EDITOR.new()
+    vacuum_editor.square_editor_requested.connect(_show_square_editor)
+    vacuum_layer.add_child(vacuum_editor)
+  else:
+    vacuum_layer.show()
+    vacuum_editor.process_mode = Node.PROCESS_MODE_INHERIT
+    vacuum_editor.show()
+
+func _show_square_editor() -> void:
+  vacuum_editor.hide()
+  vacuum_editor.process_mode = Node.PROCESS_MODE_DISABLED
+  vacuum_layer.hide()
+  game.process_mode = Node.PROCESS_MODE_INHERIT
+  game.show()
+  game.get_node("SimulationControls").show()
+  editor_hud.show()
+  _layout_workspace()
 
 func _build_workspace() -> void:
   mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -148,6 +189,7 @@ func _build_workspace() -> void:
   game.physics_playtest_requested.connect(_start_playtest)
 
   var hud := CanvasLayer.new()
+  editor_hud = hud
   add_child(hud)
   editor_heading = UI.label("Level editor")
   UI.heading(editor_heading, 21)
@@ -186,6 +228,7 @@ func _build_workspace() -> void:
   UI.button(bar, "Paste", _start_paste).tooltip_text = "Click a cell to paste, or hover over it and press %s" % UI.shortcut_label("V")
   UI.button(bar, "Source…", _open_source)
   UI.button(bar, "Levels", func() -> void: _request_action("back"))
+  UI.button(bar, "Vacuum editor", _show_vacuum_editor)
   status = Label.new()
   status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1947,9 +1990,11 @@ func _level_warnings(data: Dictionary) -> PackedStringArray:
       break
   return warnings
 
-func _request_action(action: String) -> void:
+func _request_action(action: String, vacuum_source_dirty := false) -> void:
   pending_action = action
-  if source.text != saved_text:
+  var vacuum_dirty: bool = vacuum_source_dirty or (action in ["back", "quit"] and is_instance_valid(vacuum_editor) and vacuum_editor.has_unsaved_changes())
+  if source.text != saved_text or vacuum_dirty:
+    confirm.dialog_text = "Discard unsaved changes in the level editors?" if vacuum_dirty else "Discard unsaved changes?"
     confirm.popup_centered()
   else:
     _perform_pending_action()

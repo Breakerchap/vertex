@@ -1,6 +1,8 @@
 extends Node
 
 var selected_level: String = ""
+var selected_vacuum_level: String = ""
+var open_vacuum_editor := false
 
 const PROGRESS_FILE := "user://level_progress.cfg"
 const CUSTOM_LEVELS := "user://levels"

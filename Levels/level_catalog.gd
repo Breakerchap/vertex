@@ -13,11 +13,11 @@ static func chapters() -> Array[Dictionary]:
   entries.sort_custom(_comes_before)
   return entries
 
-static func levels(directory: String) -> Array[Dictionary]:
+static func levels(directory: String, extension := "level") -> Array[Dictionary]:
   var entries: Array[Dictionary] = []
   if not DirAccess.dir_exists_absolute(directory): return entries
   for file in DirAccess.get_files_at(directory):
-    if file.get_extension().to_lower() == "level":
+    if file.get_extension().to_lower() == extension:
       var path := directory.path_join(file)
       entries.append(_entry(path, path, file.get_basename()))
   entries.sort_custom(_comes_before)

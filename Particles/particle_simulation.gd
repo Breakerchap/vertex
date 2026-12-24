@@ -9,7 +9,6 @@ const PARTICLES = preload("res://Particles/particle_catalog.gd")
 const BOSON = preload("res://Particles/Boson/boson.gd")
 const W_BOSON = preload("res://Particles/Boson/w_boson.gd")
 const HIGGS_BOSON = preload("res://Particles/Boson/higgs_boson.gd")
-const LEPTON_FLAVOURS := [Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU]
 const RAILS = preload("res://Buildings/GridDevices/rail_network.gd")
 const EPSILON := 0.000001
 # Distinct rays avoid overlapping products at the standard mass-based speeds.
@@ -24,47 +23,7 @@ const MAX_MOTION_EVENTS_PER_TICK := 256
 const MAX_ORDERED_EVENTS_PER_TICK := 256
 const MAGNETIC_EDGE_TOLERANCE := SimulationGrid.CELL * 0.0001
 const QUARK_COLOURS := [Particle.ColourCharge.RED, Particle.ColourCharge.GREEN, Particle.ColourCharge.BLUE]
-const ALPHA_CONVERSIONS := {
-  Particle.Flavour.UP: Particle.Flavour.DOWN,
-  Particle.Flavour.DOWN: Particle.Flavour.UP,
-  Particle.Flavour.TOP: Particle.Flavour.BOTTOM,
-  Particle.Flavour.BOTTOM: Particle.Flavour.TOP,
-  Particle.Flavour.PROTON: Particle.Flavour.NEUTRON,
-  Particle.Flavour.NEUTRON: Particle.Flavour.PROTON,
-  Particle.Flavour.DELTA_PLUS: Particle.Flavour.DELTA_MINUS,
-  Particle.Flavour.DELTA_MINUS: Particle.Flavour.DELTA_PLUS,
-  Particle.Flavour.W_PLUS: Particle.Flavour.W_MINUS,
-  Particle.Flavour.W_MINUS: Particle.Flavour.W_PLUS,
-  Particle.Flavour.Z_BOSON: Particle.Flavour.HIGGS,
-  Particle.Flavour.HIGGS: Particle.Flavour.Z_BOSON,
-  Particle.Flavour.PION_PLUS: Particle.Flavour.PION_MINUS,
-  Particle.Flavour.PION_MINUS: Particle.Flavour.PION_PLUS,
-}
-const BETA_CONVERSIONS := {
-  Particle.Flavour.UP: Particle.Flavour.TOP,
-  Particle.Flavour.TOP: Particle.Flavour.UP,
-  Particle.Flavour.DOWN: Particle.Flavour.BOTTOM,
-  Particle.Flavour.BOTTOM: Particle.Flavour.DOWN,
-  Particle.Flavour.PROTON: Particle.Flavour.DELTA_PLUS,
-  Particle.Flavour.DELTA_PLUS: Particle.Flavour.PROTON,
-  Particle.Flavour.NEUTRON: Particle.Flavour.DELTA_MINUS,
-  Particle.Flavour.DELTA_MINUS: Particle.Flavour.NEUTRON,
-  Particle.Flavour.W_PLUS: Particle.Flavour.Z_BOSON,
-  Particle.Flavour.Z_BOSON: Particle.Flavour.W_PLUS,
-  Particle.Flavour.HIGGS: Particle.Flavour.W_MINUS,
-  Particle.Flavour.W_MINUS: Particle.Flavour.HIGGS,
-}
-const DELTA_CONVERSIONS := {
-  Particle.Flavour.PROTON: Particle.Flavour.HIGGS,
-  Particle.Flavour.HIGGS: Particle.Flavour.PROTON,
-  Particle.Flavour.NEUTRON: Particle.Flavour.Z_BOSON,
-  Particle.Flavour.Z_BOSON: Particle.Flavour.NEUTRON,
-  Particle.Flavour.DELTA_PLUS: Particle.Flavour.W_PLUS,
-  Particle.Flavour.W_PLUS: Particle.Flavour.DELTA_PLUS,
-  Particle.Flavour.DELTA_MINUS: Particle.Flavour.W_MINUS,
-  Particle.Flavour.W_MINUS: Particle.Flavour.DELTA_MINUS,
-}
-
+const REACTIONS = preload("res://Particles/particle_reactions.gd")
 
 var _pending_time := 0.0
 @export var running := true:
@@ -521,20 +480,11 @@ func _expire_particles() -> bool:
     if particle.decay_remaining < 0.0 or particle.decay_remaining > EPSILON: continue
     if _in_higgs_field(particle.motion_position()): continue
     var products: Array[Particle] = []
-    match particle.flavour:
-      Particle.Flavour.TAU:
-        products = [PARTICLES.instantiate(Particle.Flavour.MUON, particle.isAnti),
-          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti),
-          PARTICLES.instantiate(Particle.Flavour.NEUTRINO, particle.isAnti)]
-      Particle.Flavour.TOP:
-        products = [PARTICLES.instantiate(Particle.Flavour.UP, false, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.ELECTRON, true)]
-      Particle.Flavour.BOTTOM:
-        products = [PARTICLES.instantiate(Particle.Flavour.DOWN, false, particle.colour),
-          PARTICLES.instantiate(Particle.Flavour.ELECTRON)]
-      _:
-        particle.decay_remaining = -1.0
-        continue
+    for product in REACTIONS.decay(particle.flavour, particle.isAnti, particle.colour):
+      products.append(PARTICLES.instantiate(product.x, bool(product.y), product.z))
+    if products.is_empty():
+      particle.decay_remaining = -1.0
+      continue
     var at := particle.motion_position()
     var axis := particle.travel_vector().normalized()
     var moving := not is_instance_valid(particle.held_by) and not is_instance_valid(particle.trapped_by) and particle.glass_wait <= EPSILON
@@ -1680,8 +1630,8 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
     "alpha_neutrino":
       if other.lepton_generation() > 0:
         anti = not anti
-      elif ALPHA_CONVERSIONS.has(flavour):
-        flavour = ALPHA_CONVERSIONS[flavour]
+      elif REACTIONS.ALPHA_CONVERSIONS.has(flavour):
+        flavour = REACTIONS.ALPHA_CONVERSIONS[flavour]
         if other.is_pion():
           var quark_flavour := Particle.Flavour.UP if flavour == Particle.Flavour.PION_PLUS else Particle.Flavour.DOWN
           for original in other.constituents:
@@ -1690,14 +1640,14 @@ func _neutrino_reaction(a: Particle, b: Particle, contact: Dictionary, redirecte
         return false
     "beta_neutrino":
       if other.lepton_generation() > 0:
-        flavour = LEPTON_FLAVOURS[other.lepton_generation() % LEPTON_FLAVOURS.size()]
-      elif BETA_CONVERSIONS.has(flavour):
-        flavour = BETA_CONVERSIONS[flavour]
+        flavour = REACTIONS.LEPTON_FLAVOURS[other.lepton_generation() % REACTIONS.LEPTON_FLAVOURS.size()]
+      elif REACTIONS.BETA_CONVERSIONS.has(flavour):
+        flavour = REACTIONS.BETA_CONVERSIONS[flavour]
       else:
         return false
     "delta_neutrino":
-      if DELTA_CONVERSIONS.has(flavour):
-        flavour = DELTA_CONVERSIONS[flavour]
+      if REACTIONS.DELTA_CONVERSIONS.has(flavour):
+        flavour = REACTIONS.DELTA_CONVERSIONS[flavour]
       else:
         match flavour:
           Particle.Flavour.ELECTRON:
@@ -1773,22 +1723,10 @@ func _muon_reaction(a: Particle, b: Particle, contact: Dictionary) -> bool:
   if ga == 0 or gb == 0 or maxi(ga, gb) == 1: return false
   var heavy := a if ga >= gb else b
   var light := b if heavy == a else a
-  var high := maxi(ga, gb)
-  var low := mini(ga, gb)
   var products: Array[Particle] = []
-  if heavy.isAnti != light.isAnti:
-    var survivor := high - low
-    if survivor > 0:
-      products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[survivor - 1], heavy.isAnti))
-    for i in range(2 * low):
-      products.append(PARTICLES.instantiate(Particle.Flavour.PHOTON))
-  elif high != low:
-    products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[high - 2], heavy.isAnti))
-    products.append(PARTICLES.instantiate(Particle.Flavour.NEUTRINO))
-    products.append(PARTICLES.instantiate(LEPTON_FLAVOURS[low - 1], light.isAnti))
-    products.append(PARTICLES.instantiate(Particle.Flavour.NEUTRINO))
-  else:
-    return false
+  for product in REACTIONS.lepton_products(ga, gb, a.isAnti, b.isAnti):
+    products.append(PARTICLES.instantiate(product.x, bool(product.y), product.z))
+  if products.is_empty(): return false
   var at := _reaction_site(a, b, contact.at)
   var momentum := _combined_momentum(a, b, contact)
   var axis := _reaction_axis(contact) * (1.0 if heavy == a else -1.0)

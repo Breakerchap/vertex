@@ -105,6 +105,12 @@ static func is_selector(particle: String) -> bool:
 static func family(particle: String) -> String:
   return TYPES[particle][3] if TYPES.has(particle) else ""
 
+static func name_for(flavour: Particle.Flavour, anti := false, colour := Particle.ColourCharge.NONE) -> String:
+  for name in TYPES:
+    var type: Array = TYPES[name]
+    if type[0] == flavour and type[1] == anti and type[2] == colour: return name
+  return ""
+
 static func detection_keys(particle: String) -> Array[String]:
   particle = current_name(particle)
   var base := family(particle)
@@ -148,10 +154,8 @@ static func instantiate(flavour: Particle.Flavour, anti := false, colour := Part
     base_colour = Particle.ColourCharge.NONE
     if flavour not in [Particle.Flavour.ELECTRON, Particle.Flavour.MUON, Particle.Flavour.TAU, Particle.Flavour.NEUTRINO]:
       anti = false
-  for name in TYPES:
-    var type: Array = TYPES[name]
-    if type[0] == flavour and type[1] == anti and type[2] == base_colour:
-      return SCENES[name].instantiate() as Particle
+  var name := name_for(flavour, anti, base_colour)
+  if not name.is_empty(): return SCENES[name].instantiate() as Particle
   push_error("No particle scene for flavour %s, anti %s, colour %s" % [flavour, anti, colour])
   return null
 

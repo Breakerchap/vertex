@@ -68,6 +68,8 @@ func _ready() -> void:
   editor.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://MainScene/level_editor.tscn"))
   editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   actions.add_child(editor)
+  var vacuum := UI.button(actions, "Vacuum", func() -> void: get_tree().change_scene_to_file("res://Vacuum/vacuum_select.tscn"))
+  vacuum.custom_minimum_size.y = 44
   if OS.has_feature("pc"):
     var folder := UI.button(actions, "Custom levels folder", _show_custom_levels)
     folder.custom_minimum_size.y = 44
