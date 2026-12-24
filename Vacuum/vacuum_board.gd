@@ -39,6 +39,7 @@ func _draw() -> void:
   for x in range(board.width):
     for y in range(board.height):
       var offset_cell := Vector2i(x, y)
+      if not board.is_valid_offset(offset_cell): continue
       var cell := STATE.axial(offset_cell)
       var centre := _centre(cell)
       var rect := Rect2(centre - tile_size * 0.5, tile_size)
@@ -171,6 +172,7 @@ func _cell_at(position: Vector2) -> Vector2i:
   for x in range(maxi(0, column - 1), mini(board.width, column + 2)):
     var row := roundi((_origin.y - position.y) / (ASPECT * _tile_width) - (x % 2) * 0.5)
     if row < 0 or row >= board.height: continue
+    if not board.is_valid_offset(Vector2i(x, row)): continue
     var cell := STATE.axial(Vector2i(x, row))
     if Geometry2D.is_point_in_polygon(position, _hex(_centre(cell), 1.0)): return cell
   return NO_CELL

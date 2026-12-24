@@ -2,6 +2,7 @@ extends RefCounted
 
 const REACTIONS = preload("res://Vacuum/vacuum_reactions.gd")
 const CATALOG = preload("res://Particles/particle_catalog.gd")
+const FORMAT = preload("res://Vacuum/vacuum_level.gd")
 const DIRECTIONS: Array[Vector2i] = [
   Vector2i(0, 1), Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1)]
 const LIFETIME := 5
@@ -9,6 +10,7 @@ const UNDO_LIMIT := 128
 
 var width: int
 var height: int
+var shape := "rectangle"
 var walls: Dictionary
 var inventory: Dictionary
 var detectors: Dictionary
@@ -22,6 +24,7 @@ var _history: Array[Dictionary] = []
 func _init(level: Dictionary, editor_preview := false) -> void:
   width = level.width
   height = level.height
+  shape = level.get("shape", "rectangle")
   walls = level.walls.duplicate()
   inventory = level.inventory.duplicate()
   detectors = level.detectors.duplicate(true)
@@ -39,7 +42,10 @@ static func offset(cell: Vector2i) -> Vector2i:
 
 func passable(cell: Vector2i) -> bool:
   var position := offset(cell)
-  return Rect2i(0, 0, width, height).has_point(position) and not walls.has(position)
+  return FORMAT.is_valid_cell({"width": width, "height": height, "shape": shape}, position) and not walls.has(position)
+
+func is_valid_offset(cell: Vector2i) -> bool:
+  return FORMAT.is_valid_cell({"width": width, "height": height, "shape": shape}, cell)
 
 func occupants(cell: Vector2i) -> Array:
   return cells.get(cell, [])

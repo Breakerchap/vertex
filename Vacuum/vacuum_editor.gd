@@ -48,6 +48,7 @@ var title_input: LineEdit
 var hint_input: LineEdit
 var width_input: SpinBox
 var height_input: SpinBox
+var shape_input: OptionButton
 var settings_dialog: AcceptDialog
 var settings_error: Label
 var cell_details: Label
@@ -236,6 +237,12 @@ func _build_settings() -> void:
   fields.add_child(hint_input)
   var dimensions := HBoxContainer.new()
   fields.add_child(dimensions)
+  dimensions.add_child(UI.label("Shape"))
+  shape_input = OptionButton.new()
+  shape_input.add_item("Rectangle", 0)
+  shape_input.add_item("Hexagon", 1)
+  shape_input.tooltip_text = "Choose whether all cells form a rectangle or an irregular hexagon."
+  dimensions.add_child(shape_input)
   width_input = _dimension(dimensions, "Width")
   height_input = _dimension(dimensions, "Height")
   settings_error = add_wrapped(fields)
@@ -247,6 +254,7 @@ func _open_settings() -> void:
   hint_input.text = level.hint
   width_input.value = level.width
   height_input.value = level.height
+  shape_input.select(1 if level.get("shape", "rectangle") == "hexagon" else 0)
   settings_error.text = ""
   settings_dialog.popup_centered_clamped(Vector2i(430, 260), 0.9)
 
@@ -403,9 +411,10 @@ func _apply_board() -> void:
       return
   updated.width = int(width_input.value)
   updated.height = int(height_input.value)
+  updated.shape = "hexagon" if shape_input.selected == 1 else "rectangle"
   var bounds := Rect2i(0, 0, updated.width, updated.height)
   for cell in updated.particles.keys() + updated.detectors.keys() + updated.walls.keys():
-    if not bounds.has_point(cell):
+    if not bounds.has_point(cell) or not FORMAT.is_valid_cell(updated, cell):
       settings_error.text = "Remove the pieces outside the new dimensions first."
       return
   if _edit(updated): settings_dialog.hide()
@@ -477,16 +486,15 @@ func _set_source(text: String) -> void:
   play_button.disabled = not message.is_empty()
   play_button.tooltip_text = message
   _feedback(message)
-  var bounds := Rect2i(0, 0, level.width, level.height)
-  if not bounds.has_point(selected_cell): selected_cell = BOARD.NO_CELL
-  if not bounds.has_point(detector_cell): detector_cell = BOARD.NO_CELL
+  if not FORMAT.is_valid_cell(level, selected_cell): selected_cell = BOARD.NO_CELL
+  if not FORMAT.is_valid_cell(level, detector_cell): detector_cell = BOARD.NO_CELL
   _update_selection()
 
 func _update_selection() -> void:
   board_view.selected = STATE.axial(selected_cell) if selected_cell != BOARD.NO_CELL else BOARD.NO_CELL
   board_view.preview_particle = paint_particle if not inventory_mode and tool == Tool.PARTICLE else ""
   if selected_cell == BOARD.NO_CELL:
-    cell_details.text = "%d × %d hexes" % [level.width, level.height]
+    cell_details.text = "%d × %d %s hexes" % [level.width, level.height, level.get("shape", "rectangle")]
   else:
     var description: String = board_view.describe(board_view.selected)
     cell_details.text = "Hex (%d, %d)   %s" % [selected_cell.x, selected_cell.y, description if not description.is_empty() else "Empty"]

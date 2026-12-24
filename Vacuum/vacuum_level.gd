@@ -9,7 +9,7 @@ static func parse(source: String) -> Dictionary:
   var text := LevelParser.mask_comments(source)
   var statement := RegEx.create_from_string(
     "(?im)\\G\\s*(?:(\\d+)\\s*x\\s*(\\d+)\\s*;|([a-z_]+)\\s*:\\h*(?:\\{([^}]*)\\}\\h*;?|([^;{\\r\\n]*)(?:;|(?=\\r?$))))")
-  var level := {"width": 0, "height": 0, "title": "", "hint": "", "order": 0,
+  var level := {"width": 0, "height": 0, "shape": "rectangle", "title": "", "hint": "", "order": 0,
     "particles": {}, "detectors": {}, "walls": {}, "inventory": {}, "locations": {}}
   var declarations: Array[Dictionary] = []
   var seen := {}
@@ -29,12 +29,14 @@ static func parse(source: String) -> Dictionary:
       continue
     var key := found.get_string(3).to_lower()
     var start := found.get_start(3)
-    if key in ["title", "hint", "order"] and found.get_start(4) == -1:
+    if key in ["title", "hint", "shape", "order"] and found.get_start(4) == -1:
       var value := found.get_string(5).strip_edges().trim_prefix('"').trim_suffix('"')
       if seen.has(key): return _error(text, start, "Duplicate %s." % key)
+      if key == "shape" and value.to_lower() not in ["rectangle", "hexagon"]:
+        return _error(text, start, "Shape must be rectangle or hexagon.")
       if key == "order" and (not value.is_valid_int() or value.to_int() < 1):
         return _error(text, start, "Order must be a positive integer.")
-      level[key] = value.to_int() if key == "order" else value
+      level[key] = value.to_lower() if key == "shape" else (value.to_int() if key == "order" else value)
       seen[key] = true
       level.locations[key] = [Vector2i(start, start + text.substr(start, offset - start).strip_edges(false, true).length())]
     elif key in ["particle", "detector", "wall", "inventory"] and found.get_start(4) != -1:
@@ -81,10 +83,24 @@ static func parse(source: String) -> Dictionary:
   for cell in level.walls:
     if level.particles.has(cell) or level.detectors.has(cell):
       return {"error": "Wall %s overlaps a starting particle or detector." % str(cell)}
+  for collection in [level.particles, level.detectors, level.walls]:
+    for cell in collection:
+      if not is_valid_cell(level, cell):
+        return _error(text, 0, "Cell %s is outside the %s board." % [str(cell), level.shape])
   var inventory_size := 0
   for count in level.inventory.values(): inventory_size += int(count)
   if inventory_size > MAX_INVENTORY: return {"error": "Inventory is limited to %d particles." % MAX_INVENTORY}
   return level
+
+static func is_valid_cell(level: Dictionary, cell: Vector2i) -> bool:
+  if cell.x < 0 or cell.y < 0 or cell.x >= level.width or cell.y >= level.height: return false
+  if level.get("shape", "rectangle") != "hexagon": return true
+  # Measure heights in half-cell units to account for staggered columns.
+  var centre_x : float = float(level.width - 1) * 0.5
+  var centre_y := float(level.height - 1) + (0.5 if level.width % 2 == 0 else float((int(level.width) / 2) % 2))
+  var vertical := float(cell.y * 2 + cell.x % 2)
+  var reach := maxf(1.0, float(level.height - 1) - absf(float(cell.x) - centre_x))
+  return absf(vertical - centre_y) <= reach + 0.0001
 
 static func playable(level: Dictionary) -> String:
   if level.has("error"): return level.error
@@ -117,6 +133,7 @@ static func _declarations(level: Dictionary) -> Dictionary:
     if not str(level[field]).is_empty(): lines[field] = "%s: %s;" % [field, level[field]]
   if level.order > 0: lines.order = "order: %d;" % level.order
   lines["size"] = "%d x %d;" % [level.width, level.height]
+  if level.get("shape", "rectangle") != "rectangle": lines.shape = "shape: %s;" % level.shape
   for kind in ["wall", "particle", "detector"]:
     var entries: Dictionary = level[kind + "s"]
     var cells := entries.keys()

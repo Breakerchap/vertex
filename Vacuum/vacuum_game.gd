@@ -167,6 +167,7 @@ func _refresh() -> void:
   if not selected_inventory.is_empty():
     for x in range(state.width):
       for y in range(state.height):
+        if not state.is_valid_offset(Vector2i(x, y)): continue
         var cell := STATE.axial(Vector2i(x, y))
         if state.can_place(selected_inventory, cell): board_view.targets[cell] = 1
   board_view.queue_redraw()

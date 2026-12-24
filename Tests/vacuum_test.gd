@@ -19,6 +19,14 @@ func _ready() -> void:
   get_tree().quit(1 if failures else 0)
 
 func _format() -> void:
+  var hex := FORMAT.parse("9 x 7; shape: hexagon;")
+  var counts: Array[int] = []
+  for x in range(9):
+    var count := 0
+    for y in range(7):
+      if FORMAT.is_valid_cell(hex, Vector2i(x, y)): count += 1
+    counts.append(count)
+  _expect(counts == [3, 4, 5, 6, 7, 6, 5, 4, 3], "9x7 hexagon has filled, staggered diagonal edges")
   var source := "title: Draft; # puzzle name\r\norder: 1\r\n4 x 4;\r\n" + \
     "particle: {x=1, y=1, [neutrino]} # starting tile\n" + \
     "detector: {x=1, y=1, [up_r, up, any]};\n" + \
