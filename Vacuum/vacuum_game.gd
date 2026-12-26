@@ -21,6 +21,7 @@ var selection_text: Label
 var turn_label: Label
 var score_label: Label
 var result_label: Label
+var product_prompt: Label
 var status: Label
 var inventory_list: HFlowContainer
 var detector_list: VBoxContainer
@@ -56,6 +57,9 @@ func _ready() -> void:
   wait_button = UI.button(toolbar, "Wait", _wait_turn)
   wait_button.tooltip_text = "Advance one turn without moving."
   UI.button(toolbar, "Restart", _restart)
+  product_prompt = add_wrapped(content)
+  product_prompt.add_theme_color_override("font_color", UI.ACCENT)
+  content.move_child(product_prompt, body.get_index())
   turn_label = add_wrapped(sidebar)
   UI.heading(turn_label, 22)
   score_label = add_wrapped(sidebar, "", true)
@@ -117,6 +121,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
   get_viewport().set_input_as_handled()
 
 func _cell_clicked(cell: Vector2i, secondary: bool) -> void:
+  if state.product_pending():
+    if not secondary and state.place_product(cell):
+      inspected = cell
+      _refresh()
+    return
   inspected = cell
   if not secondary and not selected_inventory.is_empty():
     if state.place(selected_inventory, cell):
@@ -150,6 +159,10 @@ func _select_detector(cell: Vector2i) -> void:
   _refresh()
 
 func _refresh() -> void:
+  var placing_product: bool = state.product_pending()
+  if placing_product:
+    selected_id = 0
+    selected_inventory = ""
   if not state.particles.has(selected_id): selected_id = 0
   if selected_id != 0: inspected = state.particles[selected_id].cell
   var complete: bool = state.cleared()
@@ -164,10 +177,13 @@ func _refresh() -> void:
   result_label.text = "Board cleared · %d/3 stars" % CATALOG.stars(level, state.turn) if complete else ""
   result_label.visible = complete
   undo_button.disabled = not state.can_undo()
-  wait_button.disabled = complete
+  wait_button.disabled = complete or placing_product
+  product_prompt.visible = placing_product
+  if placing_product:
+    product_prompt.text = "Choose a highlighted hex for %s." % PARTICLES.label(state.next_product())
   board_view.selected = inspected
   board_view.selected_id = selected_id
-  board_view.targets = state.moves(selected_id)
+  board_view.targets = state.product_targets() if placing_product else state.moves(selected_id)
   if not selected_inventory.is_empty():
     for x in range(state.width):
       for y in range(state.height):
@@ -186,7 +202,8 @@ func _refresh_details() -> void:
     selection_text.text = "%s\n%d hex%s · %d turn%s" % [PARTICLES.label(entry.kind),
       profile.x, "es" if profile.x != 1 else "", profile.y, "s" if profile.y != 1 else ""]
     if RULES.unstable(entry.kind):
-      selection_text.text += "\nDecays in %d" % (STATE.LIFETIME - state.turn + int(entry.born))
+      var remaining := STATE.LIFETIME - int(state.turn) + int(entry.born)
+      selection_text.text += "\nDecays in %d" % remaining if remaining > 0 else "\nWaiting for room to decay"
     var ids: Array = state.occupants(entry.cell)
     if ids.size() > 1:
       for id in ids:
@@ -194,6 +211,8 @@ func _refresh_details() -> void:
         _particle_button(stack_list, kind, _select_stack.bind(id)).theme_type_variation = "PrimaryButton" if id == selected_id else ""
   elif not selected_inventory.is_empty():
     selection_text.text = "Place %s for 1 turn." % PARTICLES.label(selected_inventory)
+  elif state.product_pending():
+    selection_text.text = ""
   else:
     selection_text.text = board_view.describe(inspected)
     if selection_text.text.is_empty(): selection_text.text = "Select a particle to show its moves."
@@ -204,6 +223,7 @@ func _refresh_details() -> void:
     var cell := STATE.axial(position)
     var detector: Array = state.detectors[position]
     var button := UI.button(detector_list, "(%d, %d)   %s" % [position.x, position.y, _requirements(detector)], _select_detector.bind(cell))
+    button.disabled = state.product_pending()
     button.alignment = HORIZONTAL_ALIGNMENT_LEFT
     button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     button.tooltip_text = _requirements(detector)
@@ -224,6 +244,7 @@ func _refresh_inventory() -> void:
     if not inventory_buttons.has(kind):
       inventory_buttons[kind] = _particle_button(inventory_list, kind, _select_inventory.bind(kind))
     var button: Button = inventory_buttons[kind]
+    button.disabled = state.product_pending()
     inventory_list.move_child(button, row)
     button.text = "%s ×%d" % [PARTICLES.label(kind), state.inventory[kind]]
     button.theme_type_variation = "PrimaryButton" if kind == selected_inventory else ""

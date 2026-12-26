@@ -5,6 +5,7 @@ const STATE = preload("res://Vacuum/vacuum_board_state.gd")
 const CATALOG = preload("res://Vacuum/vacuum_catalog.gd")
 const RULES = preload("res://Vacuum/vacuum_reactions.gd")
 const EDITOR = preload("res://MainScene/level_editor.tscn")
+const GAME = preload("res://Vacuum/vacuum_game.tscn")
 
 var failures := 0
 
@@ -14,6 +15,7 @@ func _ready() -> void:
   _reactions()
   _fields_and_decay()
   _scores()
+  await _product_selection()
   await _editor()
   if failures == 0: print("Vacuum checks passed")
   get_tree().quit(1 if failures else 0)
@@ -65,9 +67,30 @@ func _movement() -> void:
 
 func _reactions() -> void:
   var state := _board("1 x 1;\nparticle: {x=0, y=0, [electron]};\ninventory: {[positron]};")
-  _expect(state.place("positron", _cell(0, 0)), "inventory can initiate a reaction on placement")
-  _expect(state.turn == 1 and state.inventory.is_empty() and state.occupants(_cell(0, 0)).size() == 2,
-    "a crowded reaction retains both photons")
+  _expect(not state.place("positron", _cell(0, 0)) and state.turn == 0 and state.inventory.has("positron"),
+    "inventory placement requires room for all products")
+  state = _board("3 x 3;\nparticle: {x=1, y=1, [electron]};\ninventory: {[positron]};")
+  _expect(state.place("positron", _cell(1, 1)) and _kind(state, 1, 1) == "photon" and state.next_product() == "photon",
+    "an inventory reaction has only one original board hex")
+  _expect(state.place_product(_cell(1, 2)) and _kind(state, 1, 2) == "photon" and state.turn == 1,
+    "the player places the inventory reaction's second product")
+  state = _board("5 x 5;\nparticle: {x=0, y=0, [alpha_neutrino]};\nparticle: {x=0, y=2, [beta_neutrino]};")
+  _expect(state.move(_id(state, 0, 0), _cell(0, 2)) and not state.product_pending() and
+    _kind(state, 0, 0) == "photon" and _kind(state, 0, 2) == "photon" and _kind(state, 0, 1).is_empty(),
+    "two products occupy the original reactant hexes even on a two-hex move")
+  state = _board("5 x 5;\nparticle: {x=2, y=1, [top_r]};\nparticle: {x=2, y=2, [bottom_g]};\n" +
+    "particle: {x=3, y=2, [photon]};\nwall: {x=2, y=3};")
+  _expect(state.move(_id(state, 2, 1), _cell(2, 2)) and _kind(state, 2, 2) == "pion_zero" and
+    _kind(state, 2, 1) == "positron" and state.next_product() == "electron",
+    "a three-product collision fills the reactant hexes and queues the excess product")
+  _expect(not state.place_product(_cell(2, 3)) and not state.place_product(_cell(3, 2)) and
+    not state.place_product(_cell(0, 0)) and not state.wait_turn(),
+    "product placement rejects walls, occupied hexes, distant hexes and other actions")
+  _expect(state.place_product(_cell(1, 2)) and _kind(state, 1, 2) == "electron" and state.turn == 1,
+    "the excess product uses the chosen hex as part of the same action")
+  state.undo()
+  _expect(state.turn == 0 and not state.product_pending() and _kind(state, 2, 1) == "top_r" and _kind(state, 2, 2) == "bottom_g",
+    "undo restores both reactants after product placement")
   state = _board("4 x 4;\ndetector: {x=0, y=0, [up_r, up, any]};\ninventory: {[up_r, up_g, photon]};")
   _expect(state.place("up_r", _cell(0, 0)) and state.detectors[Vector2i.ZERO] == ["up", "any"], "exact delivery takes priority")
   _expect(state.place("up_g", _cell(0, 0)) and state.place("photon", _cell(0, 0)) and state.cleared() and state.turn == 3,
@@ -84,6 +107,15 @@ func _fields_and_decay() -> void:
   state = _board("5 x 5;\nparticle: {x=2, y=1, [w_minus]};\nparticle: {x=2, y=2, [electron]};")
   state.wait_turn()
   _expect(_kind(state, 2, 3) == "electron", "W− repels one hex per turn")
+  state = _board("5 x 5;\nparticle: {x=2, y=1, [w_minus]};\nparticle: {x=2, y=2, [top_r]};\n" +
+    "particle: {x=2, y=3, [bottom_g]};\nparticle: {x=3, y=1, [photon]};")
+  state.wait_turn()
+  _expect(_kind(state, 2, 3) == "pion_zero" and _kind(state, 2, 2) == "positron" and
+    state.next_product() == "electron" and _kind(state, 3, 1) == "photon",
+    "W− drift uses both reactant hexes and pauses for an excess product")
+  _expect(state.place_product(_cell(2, 4)) and _kind(state, 2, 4) == "electron" and
+    _kind(state, 4, 2) == "photon" and state.turn == 1,
+    "placing the drift reaction product resumes the rest of the field phase")
   state = _board("5 x 5;\nparticle: {x=2, y=1, [w_plus]};\nparticle: {x=2, y=2, [electron]};")
   state.wait_turn()
   _expect(state.occupants(_cell(2, 1)).size() == 2, "W+ pulls a neighbour onto its hex")
@@ -94,11 +126,47 @@ func _fields_and_decay() -> void:
   for i in range(4): state.wait_turn()
   _expect(_kind(state, 2, 2) == "tau", "inventory particle ages after placement")
   state.wait_turn()
-  _expect(state.turn == 6 and _kind(state, 2, 2) == "muon" and state.particles.size() == 3,
-    "tau decays after five elapsed turns into Vertex's three products")
+  _expect(state.turn == 6 and _kind(state, 2, 2) == "muon" and state.product_pending(),
+    "tau decays after five elapsed turns and keeps its first product on the original hex")
+  _expect(state.place_product(_cell(1, 2)) and not state.place_product(_cell(1, 2)) and
+    state.place_product(_cell(2, 3)) and not state.product_pending() and state.turn == 6 and state.particles.size() == 3,
+    "the player places both extra decay products on distinct hexes during the same turn")
   state.undo()
   state.wait_turn()
-  _expect(_kind(state, 2, 2) == "muon" and state.particles.size() == 3, "undo and replay reproduce the decay")
+  state.undo()
+  _expect(_kind(state, 2, 2) == "tau" and not state.product_pending() and state.turn == 5,
+    "undo cancels even an unfinished decay and restores the starting turn")
+  state = _board("5 x 5;\nparticle: {x=2, y=2, [top_r]};\nparticle: {x=0, y=0, [proton]};")
+  for i in range(4): state.wait_turn()
+  _expect(state.move(_id(state, 0, 0), _cell(0, 1)) and state.turn == 5 and _kind(state, 0, 0) == "proton" and
+    _kind(state, 2, 2) == "up_r" and state.next_product() == "positron",
+    "two-product decay pauses a slow move after its first turn")
+  _expect(state.place_product(_cell(2, 3)) and _kind(state, 2, 3) == "positron" and
+    state.turn == 6 and _kind(state, 0, 1) == "proton",
+    "placing the second product resumes the slow move")
+  state = _board("1 x 3;\nparticle: {x=0, y=0, [top_r]};\nparticle: {x=0, y=1, [electron]};")
+  for i in range(5): state.wait_turn()
+  _expect(_kind(state, 0, 0) == "top_r" and not state.product_pending(), "decay waits when all neighbouring hexes are occupied")
+  _expect(state.move(_id(state, 0, 1), _cell(0, 2)) and _kind(state, 0, 0) == "up_r" and
+    state.place_product(_cell(0, 1)) and _kind(state, 0, 1) == "positron",
+    "an overdue decay runs once a neighbouring hex opens")
+
+func _product_selection() -> void:
+  var game := GAME.instantiate()
+  game.level_override = FORMAT.parse("3 x 3;\nparticle: {x=1, y=1, [electron]};\ninventory: {[positron]};\n" +
+    "detector: {x=1, y=1, [photon]};\ndetector: {x=1, y=2, [photon]};")
+  add_child(game)
+  game.inventory_buttons.positron.pressed.emit()
+  game.board_view.cell_clicked.emit(_cell(1, 1), false)
+  _expect(game.product_prompt.visible and game.wait_button.disabled and game.board_view.targets.has(_cell(1, 2)) and
+    not game.state.cleared(), "the board highlights product tiles and prompts for placement before recording completion")
+  game.board_view.cell_clicked.emit(_cell(1, 2), true)
+  _expect(game.state.product_pending(), "secondary clicks do not place products")
+  game.board_view.cell_clicked.emit(_cell(1, 2), false)
+  _expect(not game.product_prompt.visible and game.state.cleared() and game.state.turn == 1,
+    "a primary click places a product into the chosen detector and clears the board")
+  game.queue_free()
+  await get_tree().process_frame
 
 func _scores() -> void:
   var stars_level := FORMAT.parse("3 x 3; two_star: 8; three_star: 5;")

@@ -69,7 +69,7 @@ func _draw() -> void:
         _draw_particle(entry.kind, centre, _tile_width * (0.42 if detector else 0.55))
         if ids.size() > 1: _badge(str(ids.size()), centre + tile_size * Vector2(0.25, -0.24), UI.ACCENT)
         if not editing and RULES.unstable(entry.kind):
-          _badge(str(STATE.LIFETIME - board.turn + int(entry.born)), centre + tile_size * Vector2(-0.25, -0.24), UI.GOLD)
+          _badge(str(maxi(0, STATE.LIFETIME - board.turn + int(entry.born))), centre + tile_size * Vector2(-0.25, -0.24), UI.GOLD)
       var show_preview := editing and cell == hovered and not preview_particle.is_empty()
       if show_preview and ids.is_empty():
         _draw_particle(preview_particle, centre, _tile_width * (0.42 if detector else 0.55), Color(1, 1, 1, 0.55))
